@@ -11,3 +11,5 @@ firestore-debug.log
 supabase/.branches
 supabase/.temp
 tsconfig.tsbuildinfo
+
+playwright-report/
