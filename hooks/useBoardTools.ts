@@ -4,16 +4,35 @@ import { useCallback } from "react";
 import { useBoardMutations } from "@/hooks/useBoardMutations";
 import { useBoardObjectsContext } from "@/hooks/useBoardObjects";
 import { useSelection } from "@/hooks/useSelection";
+import { measureText } from "@/lib/utils/measureText";
+import {
+  TEXT_BOX_PADDING,
+  computeTextBoxDimensions,
+} from "@/lib/utils/textShapeLayout";
+import {
+  getObjectBoundingBox,
+  computeGroupBoundingBox,
+  rectsIntersect,
+} from "@/lib/utils/boundingBox";
 import {
   getNextZIndex,
+  getViewportCenter,
   buildStickyNoteObject,
   buildShapeObject,
   buildFrameObject,
   buildConnectorObject,
   buildPenObject,
+  buildGrid,
+  buildSwimlanes,
+  buildRadialCluster,
+  buildLinearFlow,
   formatBoardStateForAI,
   type ConnectorStyle,
   type CreateShapeType,
+  type GridCell,
+  type SwimlaneItem,
+  type FlowStep,
+  type Viewport,
 } from "@/lib/ai/boardTools";
 
 /**
@@ -21,7 +40,7 @@ import {
  * Use these methods when the AI returns tool calls to create/update shapes.
  */
 export function useBoardTools() {
-  const { addObject, updateObject } = useBoardMutations();
+  const { addObject, updateObject, addObjectsBatch } = useBoardMutations();
   const { objects, objectsRef } = useBoardObjectsContext();
   const { selectedIds } = useSelection();
 
@@ -199,6 +218,120 @@ export function useBoardTools() {
     [objects, updateObject]
   );
 
+  const TEXT_PADDING = 8;
+  const STICKY_MIN_SIZE = 40;
+  const SHAPE_MIN_SIZE = 20;
+  const FRAME_PADDING = 24;
+
+  const resizeToFitContent = useCallback(
+    (objectId: string) => {
+      const obj = objects[objectId];
+      if (!obj) return false;
+
+      if (obj.type === "sticky" || obj.type === "text") {
+        const text = obj.text ?? "";
+        const fontSize = obj.fontSize ?? (obj.type === "text" ? 16 : 14);
+        const fontFamily = obj.fontFamily ?? "sans-serif";
+        const fontWeight = obj.fontWeight ?? "normal";
+        const fontStyle = obj.fontStyle ?? "normal";
+        const padding = obj.type === "text" ? TEXT_BOX_PADDING : TEXT_PADDING;
+        const minSize = obj.type === "sticky" ? STICKY_MIN_SIZE : SHAPE_MIN_SIZE;
+
+        const measured =
+          text === ""
+            ? { width: 1, height: fontSize * 1.2 }
+            : measureText(text, {
+                fontFamily,
+                fontSize,
+                fontWeight,
+                fontStyle,
+                maxWidth: 4000,
+              });
+        const { width, height } = computeTextBoxDimensions({
+          measuredWidth: measured.width,
+          measuredHeight: measured.height,
+          padding,
+          minWidth: minSize,
+          minHeight: minSize,
+        });
+        updateObject(objectId, { width, height });
+        return true;
+      }
+
+      if (
+        obj.type === "rect" ||
+        obj.type === "diamond" ||
+        obj.type === "triangle"
+      ) {
+        const text = obj.text ?? "";
+        if (text === "") return false;
+        const fontSize = obj.fontSize ?? 14;
+        const fontFamily = obj.fontFamily ?? "sans-serif";
+        const fontWeight = obj.fontWeight ?? "normal";
+        const fontStyle = obj.fontStyle ?? "normal";
+
+        const measured = measureText(text, {
+          fontFamily,
+          fontSize,
+          fontWeight,
+          fontStyle,
+          maxWidth: 4000,
+        });
+        const { width, height } = computeTextBoxDimensions({
+          measuredWidth: measured.width,
+          measuredHeight: measured.height,
+          padding: TEXT_PADDING,
+          minWidth: SHAPE_MIN_SIZE,
+          minHeight: SHAPE_MIN_SIZE,
+        });
+        updateObject(objectId, { width, height });
+        return true;
+      }
+
+      if (obj.type === "circle") {
+        const text = obj.text ?? "";
+        if (text === "") return false;
+        const fontSize = obj.fontSize ?? 14;
+        const fontFamily = obj.fontFamily ?? "sans-serif";
+        const fontWeight = obj.fontWeight ?? "normal";
+        const fontStyle = obj.fontStyle ?? "normal";
+
+        const measured = measureText(text, {
+          fontFamily,
+          fontSize,
+          fontWeight,
+          fontStyle,
+          maxWidth: 4000,
+        });
+        const contentSize = Math.max(measured.width, measured.height) + TEXT_PADDING * 2;
+        const radius = Math.max(SHAPE_MIN_SIZE / 2, contentSize / 2);
+        updateObject(objectId, { radius });
+        return true;
+      }
+
+      if (obj.type === "frame") {
+        const frameBox = getObjectBoundingBox(obj);
+        const allObjects = Object.values(objects);
+        const overlapping = allObjects.filter((o) => {
+          if (o.id === obj.id) return true;
+          if (o.type === "line" || o.type === "pen") return false;
+          const oBox = getObjectBoundingBox(o);
+          return rectsIntersect(frameBox, oBox);
+        });
+        const groupBox = computeGroupBoundingBox(overlapping);
+        const width = Math.max(100, groupBox.width + FRAME_PADDING * 2);
+        const height = Math.max(80, groupBox.height + FRAME_PADDING * 2);
+        const x = groupBox.x - FRAME_PADDING;
+        const y = groupBox.y - FRAME_PADDING;
+        updateObject(objectId, { x, y, width, height });
+        return true;
+      }
+
+      return false;
+    },
+    [objects, updateObject]
+  );
+
   const updateText = useCallback(
     (objectId: string, newText: string) => {
       const obj = objects[objectId];
@@ -228,6 +361,76 @@ export function useBoardTools() {
     return formatBoardStateForAI(objects, selectedIds);
   }, [objects, selectedIds]);
 
+  const createGrid = useCallback(
+    (
+      viewport: Viewport,
+      rows: number,
+      cols: number,
+      cells: GridCell[],
+      title: string | null
+    ): string[] => {
+      const center = getViewportCenter(viewport);
+      const baseZ = getNextZIndex(objectsRef.current);
+      const objs = buildGrid(center.x, center.y, rows, cols, cells, title, baseZ);
+      addObjectsBatch(objs);
+      return objs.map((o) => o.id);
+    },
+    [addObjectsBatch]
+  );
+
+  const createSwimlanes = useCallback(
+    (
+      viewport: Viewport,
+      title: string | null,
+      lanes: SwimlaneItem[]
+    ): string[] => {
+      const center = getViewportCenter(viewport);
+      const baseZ = getNextZIndex(objectsRef.current);
+      const objs = buildSwimlanes(center.x, center.y, title, lanes, baseZ);
+      addObjectsBatch(objs);
+      return objs.map((o) => o.id);
+    },
+    [addObjectsBatch]
+  );
+
+  const createRadialCluster = useCallback(
+    (
+      viewport: Viewport,
+      centralTopic: string,
+      ideas: string[],
+      colorTheme: "yellow" | "blue" | "green" | "mixed" = "mixed"
+    ): string[] => {
+      const center = getViewportCenter(viewport);
+      const baseZ = getNextZIndex(objectsRef.current);
+      const objs = buildRadialCluster(
+        center.x,
+        center.y,
+        centralTopic,
+        ideas,
+        colorTheme,
+        baseZ
+      );
+      addObjectsBatch(objs);
+      return objs.map((o) => o.id);
+    },
+    [addObjectsBatch]
+  );
+
+  const createLinearFlow = useCallback(
+    (
+      viewport: Viewport,
+      steps: FlowStep[],
+      direction: "horizontal" | "vertical" = "horizontal"
+    ): string[] => {
+      const center = getViewportCenter(viewport);
+      const baseZ = getNextZIndex(objectsRef.current);
+      const objs = buildLinearFlow(center.x, center.y, steps, direction, baseZ);
+      addObjectsBatch(objs);
+      return objs.map((o) => o.id);
+    },
+    [addObjectsBatch]
+  );
+
   return {
     createStickyNote,
     createShape,
@@ -235,8 +438,13 @@ export function useBoardTools() {
     createConnector,
     createStraightLine,
     createCurvedStroke,
+    createGrid,
+    createSwimlanes,
+    createRadialCluster,
+    createLinearFlow,
     moveObject,
     resizeObject,
+    resizeToFitContent,
     updateText,
     changeColor,
     getBoardState,

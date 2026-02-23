@@ -104,12 +104,14 @@ type PatchMultipleFn = (
 ) => void;
 type AddFn = (id: string, data: ObjectData) => void;
 type RemoveFn = (id: string) => void;
+type AddBatchFn = (objects: ObjectData[]) => void;
 
 export interface BoardObjectsValue {
   objects: Record<string, ObjectData>;
   patchObject: PatchFn;
   patchMultipleObjects: PatchMultipleFn;
   addObject: AddFn;
+  addObjectsBatch: AddBatchFn;
   removeObject: RemoveFn;
   pushUndoSnapshot: () => void;
   undo: () => void;
@@ -131,6 +133,7 @@ export interface BoardObjectsValue {
 export const PatchObjectContext = createContext<PatchFn | null>(null);
 export const PatchMultipleContext = createContext<PatchMultipleFn | null>(null);
 export const AddObjectContext = createContext<AddFn | null>(null);
+export const AddObjectBatchContext = createContext<AddBatchFn | null>(null);
 export const RemoveObjectContext = createContext<RemoveFn | null>(null);
 
 export const BoardObjectsContext = createContext<BoardObjectsValue | null>(null);
@@ -284,6 +287,17 @@ export function useBoardObjects() {
     setObjects((prev) => ({ ...prev, [id]: data }));
   }, [pushUndo]);
 
+  const addObjectsBatch = useCallback<AddBatchFn>((items) => {
+    if (items.length === 0) return;
+    pushUndo();
+    const next = { ...objectsRef.current };
+    for (const obj of items) {
+      next[obj.id] = obj;
+    }
+    objectsRef.current = next;
+    setObjects(next);
+  }, [pushUndo]);
+
   const removeObject = useCallback<RemoveFn>((id) => {
     pushUndo();
     setObjects((prev) => {
@@ -349,6 +363,7 @@ export function useBoardObjects() {
     patchObject,
     patchMultipleObjects,
     addObject,
+    addObjectsBatch,
     removeObject,
     pushUndoSnapshot: pushUndo,
     undo,

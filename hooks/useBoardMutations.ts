@@ -12,6 +12,7 @@ import {
   PatchObjectContext,
   PatchMultipleContext,
   AddObjectContext,
+  AddObjectBatchContext,
   RemoveObjectContext,
 } from "@/hooks/useBoardObjects";
 import type { ObjectData } from "@/types";
@@ -21,6 +22,7 @@ export function useBoardMutations() {
   const patchObject = useContext(PatchObjectContext);
   const patchMultipleObjects = useContext(PatchMultipleContext);
   const addObjectLocal = useContext(AddObjectContext);
+  const addObjectsBatchLocal = useContext(AddObjectBatchContext);
   const removeObjectLocal = useContext(RemoveObjectContext);
 
   const addObject = useCallback(
@@ -70,5 +72,13 @@ export function useBoardMutations() {
     [boardId, removeObjectLocal]
   );
 
-  return { addObject, updateObject, updateMultipleObjects, deleteObject };
+  const addObjectsBatch = useCallback(
+    (objects: ObjectData[]) => {
+      addObjectsBatchLocal?.(objects);
+      void updateMultipleBoardObjects(boardId, objects);
+    },
+    [boardId, addObjectsBatchLocal]
+  );
+
+  return { addObject, updateObject, updateMultipleObjects, deleteObject, addObjectsBatch };
 }

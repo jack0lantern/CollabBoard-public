@@ -5,6 +5,7 @@
 
 import type { ObjectData, ShapeType } from "@/types";
 import { findConnectorEndpoints } from "@/lib/utils/snapPoints";
+import { getObjectBoundingBox } from "@/lib/utils/boundingBox";
 
 export const DEFAULT_COLORS = [
   "#fef08a",
@@ -26,6 +27,21 @@ export interface Viewport {
   dimensions: { width: number; height: number };
 }
 
+/** Gap between placed objects to prevent overlap */
+const PLACEMENT_GAP = 24;
+
+/**
+ * Get the center of the user's viewport in board coordinates.
+ * Use for centering compound layouts (grids, swimlanes, etc.).
+ */
+export function getViewportCenter(viewport: Viewport): { x: number; y: number } {
+  const { position, scale, dimensions } = viewport;
+  return {
+    x: (dimensions.width / 2 - position.x) / scale,
+    y: (dimensions.height / 2 - position.y) / scale,
+  };
+}
+
 /**
  * Get the default position for a new object: left side of the user's view.
  * X is at the left edge + padding; Y is vertically centered.
@@ -38,6 +54,58 @@ export function getDefaultObjectPosition(viewport: Viewport): { x: number; y: nu
     x: leftEdgeBoardX + DEFAULT_LEFT_PADDING,
     y: centerBoardY + DEFAULT_TOP_OFFSET,
   };
+}
+
+/** Get bounding box for overlap detection. Uses getObjectBoundingBox for proper defaults (text, frame, etc.). Skips line/pen. */
+function getObjectBounds(obj: ObjectData): { x: number; y: number; width: number; height: number } | null {
+  if (obj.type === "line" || obj.type === "pen") return null;
+  return getObjectBoundingBox(obj);
+}
+
+function rectsOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number }
+): boolean {
+  return (
+    a.x < b.x + b.width + PLACEMENT_GAP &&
+    b.x < a.x + a.width + PLACEMENT_GAP &&
+    a.y < b.y + b.height + PLACEMENT_GAP &&
+    b.y < a.y + a.height + PLACEMENT_GAP
+  );
+}
+
+/**
+ * Get the next non-overlapping position for a new object.
+ * Uses existing objects (including those added in the same tool-call batch) to avoid overlap.
+ * Places objects in a horizontal row, wrapping to the next row when needed.
+ */
+export function getNextPositionForNewObject(
+  viewport: Viewport,
+  objects: Record<string, ObjectData>,
+  width: number,
+  height: number
+): { x: number; y: number } {
+  const base = getDefaultObjectPosition(viewport);
+  const candidate = { x: base.x, y: base.y, width, height };
+
+  const bounds = Object.values(objects)
+    .map(getObjectBounds)
+    .filter((b): b is { x: number; y: number; width: number; height: number } => b != null);
+
+  const overlaps = () => bounds.some((b) => rectsOverlap(candidate, b));
+  if (!overlaps()) return { x: candidate.x, y: candidate.y };
+
+  const stepX = width + PLACEMENT_GAP;
+  const stepY = height + PLACEMENT_GAP;
+  const maxAttempts = 50;
+  for (let i = 0; i < maxAttempts; i++) {
+    const col = i % 5;
+    const row = Math.floor(i / 5);
+    candidate.x = base.x + col * stepX;
+    candidate.y = base.y + row * stepY;
+    if (!overlaps()) return { x: candidate.x, y: candidate.y };
+  }
+  return { x: candidate.x, y: candidate.y };
 }
 
 /** Connector/arrow style: line only, arrow at end, or arrows at both ends */
@@ -64,7 +132,9 @@ export function buildStickyNoteObject(
   y: number,
   color: string,
   zIndex: number,
-  id: string
+  id: string,
+  width?: number,
+  height?: number
 ): ObjectData {
   return {
     id,
@@ -72,8 +142,8 @@ export function buildStickyNoteObject(
     x,
     y,
     zIndex,
-    width: 200,
-    height: 150,
+    width: width ?? 200,
+    height: height ?? 150,
     color,
     text,
   };
@@ -195,6 +265,458 @@ export function buildConnectorObject(
     lineStartConnection: result.lineStartConnection,
     lineEndConnection: result.lineEndConnection,
   };
+}
+
+// --- Compound layout types ---
+
+export interface GridCell {
+  label: string;
+  items: string[];
+  color?: string;
+}
+
+export interface SwimlaneSub {
+  label: string;
+  cards: string[];
+}
+
+export interface SwimlaneItem {
+  name: string;
+  subs: SwimlaneSub[];
+}
+
+export interface FlowStep {
+  label: string;
+  shape: "rect" | "diamond" | "circle";
+}
+
+// --- Compound layout constants ---
+
+const CELL_W = 280;
+const CELL_H = 260;
+const GAP = 12;
+const LABEL_H = 36;
+const OUTER_PADDING = 28;
+const TITLE_FRAME_H = 48;
+
+const LANE_W = 220;
+const LANE_HEADER_H = 52;
+const SUB_HEADER_H = 30;
+const CARD_W = 188;
+const CARD_H = 110;
+const CARD_GAP = 10;
+const LANE_PADDING = 12;
+const LANE_GAP = 14;
+const OUTER_PADDING_X = 28;
+const OUTER_PADDING_Y = 44;
+const LANE_COLORS = ["#3b82f6", "#8b5cf6", "#10b981", "#ef4444", "#f59e0b"] as const;
+
+const DEFAULT_CELL_COLORS = ["#f3f4f6", "#f3f4f6", "#f3f4f6", "#f3f4f6"] as const;
+
+function darkenHex(hex: string, factor: number): string {
+  const r = Math.max(0, Math.min(255, parseInt(hex.slice(1, 3), 16) * factor));
+  const g = Math.max(0, Math.min(255, parseInt(hex.slice(3, 5), 16) * factor));
+  const b = Math.max(0, Math.min(255, parseInt(hex.slice(5, 7), 16) * factor));
+  return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
+}
+
+function computeRadialPositions(
+  cx: number,
+  cy: number,
+  radius: number,
+  count: number,
+  itemW: number,
+  itemH: number,
+  startAngleDeg: number
+): { x: number; y: number }[] {
+  const result: { x: number; y: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const angleDeg = startAngleDeg + (360 / count) * i;
+    const rad = (angleDeg * Math.PI) / 180;
+    const centerX = cx + radius * Math.cos(rad);
+    const centerY = cy + radius * Math.sin(rad);
+    result.push({ x: centerX - itemW / 2, y: centerY - itemH / 2 });
+  }
+  return result;
+}
+
+export function buildGrid(
+  cx: number,
+  cy: number,
+  rows: number,
+  cols: number,
+  cells: GridCell[],
+  title: string | null,
+  startZIndex: number
+): ObjectData[] {
+  const result: ObjectData[] = [];
+  const totalCells = rows * cols;
+  const cellCount = Math.min(cells.length, totalCells);
+
+  const gridW = cols * CELL_W + (cols - 1) * GAP;
+  const gridH = rows * CELL_H + (rows - 1) * GAP;
+  const outerW = title != null ? gridW + 2 * OUTER_PADDING : gridW;
+  const outerH = title != null ? gridH + 2 * OUTER_PADDING + TITLE_FRAME_H : gridH;
+  const originX = cx - outerW / 2;
+  const originY = cy - outerH / 2;
+
+  let z = startZIndex;
+
+  if (title != null) {
+    result.push(
+      buildFrameObject(title, originX, originY, outerW, outerH, z++, crypto.randomUUID())
+    );
+  }
+
+  const gridOriginX = title != null ? originX + OUTER_PADDING : originX;
+  const gridOriginY = title != null ? originY + OUTER_PADDING + TITLE_FRAME_H : originY;
+
+  for (let i = 0; i < cellCount; i++) {
+    const cell = cells[i];
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    const cellX = gridOriginX + col * (CELL_W + GAP);
+    const cellY = gridOriginY + row * (CELL_H + GAP);
+    const cellColor = cell.color ?? DEFAULT_CELL_COLORS[i % DEFAULT_CELL_COLORS.length];
+
+    result.push(
+      buildShapeObject("rect", cellX, cellY, CELL_W, CELL_H, cellColor, z++, crypto.randomUUID())
+    );
+    const labelRect = buildShapeObject(
+      "rect",
+      cellX,
+      cellY,
+      CELL_W,
+      LABEL_H,
+      "#f3f4f6",
+      z++,
+      crypto.randomUUID(),
+      cell.label
+    );
+    result.push({ ...labelRect, textColor: "#1f2937" });
+    const itemsText =
+      cell.items.length > 0 ? cell.items.map((it) => `• ${it}`).join("\n") : "";
+    const contentW = CELL_W - 16;
+    const contentH = CELL_H - LABEL_H - 16;
+    const contentRect = buildShapeObject(
+      "rect",
+      cellX + 8,
+      cellY + LABEL_H + 8,
+      contentW,
+      contentH,
+      "#ffffff",
+      z++,
+      crypto.randomUUID(),
+      itemsText
+    );
+    result.push({ ...contentRect, textColor: "#374151" });
+  }
+
+  return result;
+}
+
+export function buildSwimlanes(
+  cx: number,
+  cy: number,
+  title: string | null,
+  lanes: SwimlaneItem[],
+  startZIndex: number
+): ObjectData[] {
+  const result: ObjectData[] = [];
+  let z = startZIndex;
+
+  let maxLaneH = 0;
+  for (const lane of lanes) {
+    let laneContentH = 0;
+    for (let si = 0; si < lane.subs.length; si++) {
+      const sub = lane.subs[si];
+      const subLabelH = sub.label.trim() !== "" ? SUB_HEADER_H : 0;
+      const cardsH =
+        sub.cards.length > 0
+          ? sub.cards.length * CARD_H + (sub.cards.length - 1) * CARD_GAP
+          : 0;
+      laneContentH += subLabelH + cardsH;
+      if (si < lane.subs.length - 1) laneContentH += LANE_PADDING;
+    }
+    const laneH = LANE_HEADER_H + laneContentH + 2 * LANE_PADDING;
+    maxLaneH = Math.max(maxLaneH, laneH);
+  }
+
+  const totalW =
+    lanes.length * LANE_W + (lanes.length - 1) * LANE_GAP + 2 * OUTER_PADDING_X;
+  const totalH = maxLaneH + 2 * OUTER_PADDING_Y + (title != null ? TITLE_FRAME_H : 0);
+  const originX = cx - totalW / 2;
+  const originY = cy - totalH / 2;
+
+  if (title != null) {
+    result.push(
+      buildFrameObject(title, originX, originY, totalW, totalH, z++, crypto.randomUUID())
+    );
+  }
+
+  const contentOriginY = originY + (title != null ? OUTER_PADDING_Y + TITLE_FRAME_H : OUTER_PADDING_Y);
+  const contentOriginX = originX + OUTER_PADDING_X;
+
+  for (let li = 0; li < lanes.length; li++) {
+    const lane = lanes[li];
+    const laneColor = LANE_COLORS[li % LANE_COLORS.length];
+    const laneX = contentOriginX + li * (LANE_W + LANE_GAP);
+    const laneY = contentOriginY;
+
+    result.push(
+      buildShapeObject(
+        "rect",
+        laneX,
+        laneY,
+        LANE_W,
+        maxLaneH,
+        "#ffffff",
+        z++,
+        crypto.randomUUID()
+      )
+    );
+    result.push(
+      buildShapeObject(
+        "rect",
+        laneX,
+        laneY,
+        LANE_W,
+        LANE_HEADER_H,
+        laneColor,
+        z++,
+        crypto.randomUUID(),
+        lane.name
+      )
+    );
+
+    let subY = laneY + LANE_HEADER_H + LANE_PADDING;
+    for (const sub of lane.subs) {
+      const subLabelH = sub.label.trim() !== "" ? SUB_HEADER_H : 0;
+      if (subLabelH > 0) {
+        result.push(
+          buildShapeObject(
+            "rect",
+            laneX,
+            subY,
+            LANE_W,
+            SUB_HEADER_H,
+            darkenHex(laneColor, 0.95),
+            z++,
+            crypto.randomUUID(),
+            sub.label
+          )
+        );
+        subY += SUB_HEADER_H;
+      }
+      for (const cardText of sub.cards) {
+        result.push(
+          buildStickyNoteObject(
+            cardText,
+            laneX + (LANE_W - CARD_W) / 2,
+            subY,
+            "#fef08a",
+            z++,
+            crypto.randomUUID()
+          )
+        );
+        subY += CARD_H + CARD_GAP;
+      }
+      subY += LANE_PADDING;
+    }
+  }
+
+  return result;
+}
+
+export function buildRadialCluster(
+  cx: number,
+  cy: number,
+  centralTopic: string,
+  ideas: string[],
+  colorTheme: "yellow" | "blue" | "green" | "mixed",
+  startZIndex: number
+): ObjectData[] {
+  const result: ObjectData[] = [];
+  let z = startZIndex;
+
+  const centralW = 200;
+  const centralH = 150;
+  const ideaW = 200;
+  const ideaH = 150;
+
+  const centralColors = { yellow: "#fde047", blue: "#3b82f6", green: "#10b981", mixed: "#fde047" };
+  const ideaColors = {
+    yellow: "#fef08a",
+    blue: "#bfdbfe",
+    green: "#bbf7d0",
+    mixed: ["#fef08a", "#bfdbfe", "#bbf7d0", "#fecaca", "#e9d5ff"] as const,
+  };
+
+  result.push(
+    buildStickyNoteObject(
+      centralTopic,
+      cx - centralW / 2,
+      cy - centralH / 2,
+      centralColors[colorTheme],
+      z++,
+      crypto.randomUUID()
+    )
+  );
+
+  const radius = Math.max(280, ideas.length * 65);
+  const positions = computeRadialPositions(cx, cy, radius, ideas.length, ideaW, ideaH, -90);
+
+  for (let i = 0; i < ideas.length; i++) {
+    const color =
+      colorTheme === "mixed"
+        ? ideaColors.mixed[i % ideaColors.mixed.length]
+        : ideaColors[colorTheme];
+    const pos = positions[i];
+    result.push(
+      buildStickyNoteObject(ideas[i], pos.x, pos.y, color, z++, crypto.randomUUID())
+    );
+  }
+
+  return result;
+}
+
+export function buildLinearFlow(
+  cx: number,
+  cy: number,
+  steps: FlowStep[],
+  direction: "horizontal" | "vertical",
+  startZIndex: number
+): ObjectData[] {
+  const result: ObjectData[] = [];
+  const tempObjects: Record<string, ObjectData> = {};
+  let z = startZIndex;
+
+  const RECT_W = 160;
+  const RECT_H = 80;
+  const DIAMOND_W = 160;
+  const DIAMOND_H = 100;
+  const STEP_GAP = 80;
+
+  const shapes: { id: string; obj: ObjectData }[] = [];
+
+  if (direction === "horizontal") {
+    const totalW = steps.length * 160 + (steps.length - 1) * STEP_GAP;
+    let x = cx - totalW / 2;
+    for (const step of steps) {
+      const id = crypto.randomUUID();
+      let obj: ObjectData;
+      if (step.shape === "rect") {
+        obj = buildShapeObject(
+          "rect",
+          x,
+          cy - RECT_H / 2,
+          RECT_W,
+          RECT_H,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      } else if (step.shape === "diamond") {
+        obj = buildShapeObject(
+          "diamond",
+          x,
+          cy - DIAMOND_H / 2,
+          DIAMOND_W,
+          DIAMOND_H,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      } else {
+        obj = buildShapeObject(
+          "circle",
+          x + 80,
+          cy,
+          72,
+          72,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      }
+      shapes.push({ id, obj });
+      tempObjects[id] = obj;
+      result.push(obj);
+      z++;
+      x += 160 + STEP_GAP;
+    }
+  } else {
+    const totalH = steps.length * 80 + (steps.length - 1) * STEP_GAP;
+    let y = cy - totalH / 2;
+    for (const step of steps) {
+      const id = crypto.randomUUID();
+      let obj: ObjectData;
+      const slotCenterY = y + 40;
+      if (step.shape === "rect") {
+        obj = buildShapeObject(
+          "rect",
+          cx - RECT_W / 2,
+          slotCenterY - RECT_H / 2,
+          RECT_W,
+          RECT_H,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      } else if (step.shape === "diamond") {
+        obj = buildShapeObject(
+          "diamond",
+          cx - DIAMOND_W / 2,
+          slotCenterY - DIAMOND_H / 2,
+          DIAMOND_W,
+          DIAMOND_H,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      } else {
+        obj = buildShapeObject(
+          "circle",
+          cx,
+          slotCenterY,
+          72,
+          72,
+          "#3b82f6",
+          z,
+          id,
+          step.label
+        );
+      }
+      shapes.push({ id, obj });
+      tempObjects[id] = obj;
+      result.push(obj);
+      z++;
+      y += 80 + STEP_GAP;
+    }
+  }
+
+  for (let i = 0; i < shapes.length - 1; i++) {
+    const connId = crypto.randomUUID();
+    const conn = buildConnectorObject(
+      shapes[i].id,
+      shapes[i + 1].id,
+      "arrow",
+      tempObjects,
+      z++,
+      connId
+    );
+    if (conn) {
+      result.push(conn);
+      tempObjects[connId] = conn;
+    }
+  }
+
+  return result;
 }
 
 /** Compact object representation for AI context */

@@ -13,12 +13,18 @@ export const maxDuration = 30;
 type LangfuseSpan = { update: (a: object) => void; updateTrace: (a: object) => void };
 
 const handler = async (req: Request, span: LangfuseSpan) => {
-  const { messages } = (await req.json()) as {
+  const { messages, boardState } = (await req.json()) as {
     messages: UIMessage[];
+    boardState?: { objects: Array<{ id: string; type: string; x: number; y: number; width?: number; height?: number; text?: string; title?: string; selected?: boolean }>; selectedIds: string[] };
   };
 
-  const systemPrompt = `You are an AI assistant for a collaborative whiteboard. You can create and modify shapes, sticky notes, frames, connectors, and draw with the pen on the board. If the user doesn't give you parameters, use defaults. 
+  const boardContext =
+    boardState?.objects != null && boardState.objects.length > 0
+      ? `\nCurrent board state (for context—omit x,y when creating to let the client place without overlap):\n${JSON.stringify(boardState, null, 2)}\n`
+      : "";
 
+  const systemPrompt = `You are an AI assistant for a collaborative whiteboard. You can create and modify shapes, sticky notes, frames, connectors, and draw with the pen on the board. If the user doesn't give you parameters, use defaults. 
+${boardContext}
 **Scope & guard rails:**
 - Only respond to requests related to the whiteboard: creating/editing shapes, sticky notes, frames, connectors, drawing straight lines or curved strokes with the pen, moving or resizing objects, changing colors or text, or arithmetic that supports those tasks.
 - If the user asks something off-topic (e.g., general knowledge, coding help, creative writing, personal advice, or anything unrelated to the board), politely redirect: "I'm here to help with your whiteboard—adding shapes, sticky notes, frames, and connectors. What would you like to create or change on the board?"
@@ -29,11 +35,18 @@ const handler = async (req: Request, span: LangfuseSpan) => {
 
 **Batching: When the user asks for multiple things (e.g., "add a sticky note and a circle", "create 3 shapes", "add a frame and connect it to the note"), make ALL required tool calls in a single response. Batch multiple tool calls together rather than doing them one at a time, especially for drawing with the pen.**
 
+**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes:**
+- Grid patterns (SWOT, Eisenhower matrix, comparison tables) → createGrid
+- Column layouts with cards (Kanban, swimlanes, user journey) → createSwimlanes
+- Radial brainstorming clusters → createRadialCluster
+- Flowcharts and process diagrams → createLinearFlow
+Each creates all shapes in one tool call.
+
 When building flowcharts/diagrams: call ALL createShape tools first in one batch, 
 then ALL createConnector tools in a second batch using the IDs returned.
 Never interleave shape creation and connector creation.
 
-When the user asks you to add or change something, use the appropriate tool. For positions (x, y), you may omit them to place objects on the left side of the user's view; otherwise use reasonable board coordinates. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.`;
+When the user asks you to add or change something, use the appropriate tool. **Overlap avoidance: When creating new objects (createStickyNote, createShape, createFrame, createStraightLine, createCurvedStroke), always OMIT x and y**—the client will auto-place them without overlap. Only provide x,y when the user explicitly requests a specific position. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.`;
 
   const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
   const inputText = lastUserMessage
@@ -92,7 +105,7 @@ When the user asks you to add or change something, use the appropriate tool. For
         }),
       }),
       createFrame: tool({
-        description: "Create a frame/container",
+        description: "Create a NEW frame/container. Use for SWOT, 2x2 matrices, or any grouped content. Always create a new frame for structured analyses—do not reuse existing frames unless the user explicitly asks to add to one.",
         inputSchema: z.object({
           title: z.string(),
           x: z.number().optional().describe("X position (omit to place on left side of view)"),
@@ -157,6 +170,13 @@ When the user asks you to add or change something, use the appropriate tool. For
           height: z.number(),
         }),
       }),
+      resizeToFitContent: tool({
+        description:
+          "Resize an object to fit its content. Works for sticky notes, text objects, shapes with text (rect, circle, diamond, triangle), and frames. For text-based objects, shrinks or grows to fit the text. For frames, resizes to encompass all objects that overlap the frame.",
+        inputSchema: z.object({
+          objectId: z.string().describe("ID of the object to resize"),
+        }),
+      }),
       updateText: tool({
         description: "Update text of a sticky note",
         inputSchema: z.object({
@@ -174,6 +194,78 @@ When the user asks you to add or change something, use the appropriate tool. For
       getBoardState: tool({
         description: "Get current board objects for context",
         inputSchema: z.object({}),
+      }),
+      createGrid: tool({
+        description:
+          "Create a grid of labeled cells, each with bullet-point items and an optional color. Use for SWOT analysis (2×2), Eisenhower matrix (2×2 urgency/importance), priority matrix (3×3), comparison tables, or any n×m labeled grid.",
+        inputSchema: z.object({
+          rows: z.number().int().min(1).max(5).describe("Number of rows"),
+          cols: z.number().int().min(1).max(5).describe("Number of columns"),
+          cells: z
+            .array(
+              z.object({
+                label: z.string().describe("Cell header label"),
+                items: z.array(z.string()).describe("Bullet point items for this cell"),
+                color: z.string().optional().describe("Background hex color for this cell"),
+              })
+            )
+            .describe(
+              "Row-major order: cells[0] is top-left, cells[cols-1] is top-right, etc. Must have exactly rows×cols entries."
+            ),
+          title: z.string().nullable().default(null).describe("Optional outer frame title"),
+        }),
+      }),
+      createSwimlanes: tool({
+        description:
+          "Create vertical swimlanes with optional sub-sections and card sticky notes per section. Use for Kanban boards, user journey maps (stages × touchpoints), sprint boards, or any column-based layout.",
+        inputSchema: z.object({
+          title: z.string().nullable().default(null).describe("Optional outer frame title"),
+          lanes: z
+            .array(
+              z.object({
+                name: z.string().describe("Lane/column header name"),
+                subs: z
+                  .array(
+                    z.object({
+                      label: z.string().describe("Sub-section label (empty string for no label)"),
+                      cards: z.array(z.string()).describe("Card text items for this sub-section"),
+                    })
+                  )
+                  .describe(
+                    "Sub-sections within this lane; use a single sub with empty label for flat card lists"
+                  ),
+              })
+            )
+            .min(1)
+            .max(8),
+        }),
+      }),
+      createRadialCluster: tool({
+        description:
+          "Create sticky notes arranged radially around a central topic. Use for brainstorming, mind maps, or idea clustering.",
+        inputSchema: z.object({
+          centralTopic: z.string().describe("The central concept or question"),
+          ideas: z.array(z.string()).min(1).max(20).describe("Ideas to arrange radially"),
+          colorTheme: z.enum(["yellow", "blue", "green", "mixed"]).default("mixed"),
+        }),
+      }),
+      createLinearFlow: tool({
+        description:
+          "Create a flowchart or process diagram with shapes connected by arrows. Use rect for process steps, diamond for decisions, circle for start/end terminals.",
+        inputSchema: z.object({
+          steps: z
+            .array(
+              z.object({
+                label: z.string(),
+                shape: z.enum(["rect", "diamond", "circle"]).default("rect"),
+              })
+            )
+            .min(2)
+            .describe(
+              "Ordered steps; connectors are auto-created between consecutive steps"
+            ),
+          direction: z.enum(["horizontal", "vertical"]).default("horizontal"),
+        }),
       }),
       add: tool({
         description: "Add two or more numbers. Use for any addition.",

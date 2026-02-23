@@ -3,8 +3,9 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { useBoardTools } from "@/hooks/useBoardTools";
+import { useBoardObjectsContext } from "@/hooks/useBoardObjects";
 import { useViewport } from "@/components/providers/ViewportProvider";
-import { getDefaultObjectPosition } from "@/lib/ai/boardTools";
+import { getNextPositionForNewObject } from "@/lib/ai/boardTools";
 import { useRef, useEffect, useState } from "react";
 import { useSelection } from "@/components/providers/SelectionProvider";
 
@@ -34,6 +35,7 @@ const SUGGESTIONS = [
 
 export function ChatPanel({ onClose }: { onClose: () => void }) {
   const tools = useBoardTools();
+  const { objectsRef } = useBoardObjectsContext();
   const { selectedIds } = useSelection();
   const viewport = useViewport();
   const [input, setInput] = useState("");
@@ -63,11 +65,14 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const { text, x, y, color } = (input ?? {}) as {
           text?: string; x?: number; y?: number; color?: string;
         };
-        const defaultPos = getDefaultObjectPosition(viewport);
+        const defaultPos =
+          typeof x === "number" && typeof y === "number"
+            ? { x, y }
+            : getNextPositionForNewObject(viewport, objectsRef.current, 200, 150);
         const id = tools.createStickyNote(
           text ?? "",
-          typeof x === "number" ? x : defaultPos.x,
-          typeof y === "number" ? y : defaultPos.y,
+          defaultPos.x,
+          defaultPos.y,
           color ?? "#fef08a"
         );
         addToolOutputFn({ tool: "createStickyNote", toolCallId: toolCall.toolCallId, output: { id } });
@@ -75,13 +80,18 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const { type, x, y, width, height, color, text } = (input ?? {}) as {
           type?: "rect" | "circle"; x?: number; y?: number; width?: number; height?: number; color?: string; text?: string;
         };
-        const defaultPos = getDefaultObjectPosition(viewport);
+        const shapeW = typeof width === "number" ? width : 100;
+        const shapeH = typeof height === "number" ? height : 100;
+        const defaultPos =
+          typeof x === "number" && typeof y === "number"
+            ? { x, y }
+            : getNextPositionForNewObject(viewport, objectsRef.current, shapeW, shapeH);
         const id = tools.createShape(
           type === "circle" ? "circle" : "rect",
-          typeof x === "number" ? x : defaultPos.x,
-          typeof y === "number" ? y : defaultPos.y,
-          typeof width === "number" ? width : 100,
-          typeof height === "number" ? height : 100,
+          defaultPos.x,
+          defaultPos.y,
+          shapeW,
+          shapeH,
           color ?? "#3b82f6",
           typeof text === "string" ? text : undefined
         );
@@ -90,13 +100,18 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const { title, x, y, width, height } = (input ?? {}) as {
           title?: string; x?: number; y?: number; width?: number; height?: number;
         };
-        const defaultPos = getDefaultObjectPosition(viewport);
+        const frameW = width ?? 600;
+        const frameH = height ?? 400;
+        const defaultPos =
+          typeof x === "number" && typeof y === "number"
+            ? { x, y }
+            : getNextPositionForNewObject(viewport, objectsRef.current, frameW, frameH);
         const id = tools.createFrame(
           title ?? "",
-          typeof x === "number" ? x : defaultPos.x,
-          typeof y === "number" ? y : defaultPos.y,
-          width ?? 600,
-          height ?? 400
+          defaultPos.x,
+          defaultPos.y,
+          frameW,
+          frameH
         );
         addToolOutputFn({ tool: "createFrame", toolCallId: toolCall.toolCallId, output: { id } });
       } else if (toolCall.toolName === "createConnector") {
@@ -117,10 +132,13 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           strokeColor?: string;
           strokeWidth?: number;
         };
-        const defaultPos = getDefaultObjectPosition(viewport);
+        const defaultPos =
+          typeof x === "number" && typeof y === "number"
+            ? { x, y }
+            : getNextPositionForNewObject(viewport, objectsRef.current, 80, 80);
         const id = tools.createStraightLine(
-          typeof x === "number" ? x : defaultPos.x,
-          typeof y === "number" ? y : defaultPos.y,
+          defaultPos.x,
+          defaultPos.y,
           Array.isArray(points) && points.length >= 4 ? points : [0, 0, 50, 50],
           strokeColor ?? "#1a1a2e",
           typeof strokeWidth === "number" ? strokeWidth : 2
@@ -134,10 +152,13 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           strokeColor?: string;
           strokeWidth?: number;
         };
-        const defaultPos = getDefaultObjectPosition(viewport);
+        const defaultPos =
+          typeof x === "number" && typeof y === "number"
+            ? { x, y }
+            : getNextPositionForNewObject(viewport, objectsRef.current, 80, 80);
         const id = tools.createCurvedStroke(
-          typeof x === "number" ? x : defaultPos.x,
-          typeof y === "number" ? y : defaultPos.y,
+          defaultPos.x,
+          defaultPos.y,
           Array.isArray(points) && points.length >= 4 ? points : [0, 0, 50, 50],
           strokeColor ?? "#1a1a2e",
           typeof strokeWidth === "number" ? strokeWidth : 2
@@ -153,6 +174,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         };
         const ok = tools.resizeObject(objectId, width, height);
         addToolOutputFn({ tool: "resizeObject", toolCallId: toolCall.toolCallId, output: { success: ok } });
+      } else if (toolCall.toolName === "resizeToFitContent") {
+        const { objectId } = (input ?? {}) as { objectId: string };
+        const ok = tools.resizeToFitContent(objectId);
+        addToolOutputFn({ tool: "resizeToFitContent", toolCallId: toolCall.toolCallId, output: { success: ok } });
       } else if (toolCall.toolName === "updateText") {
         const { objectId, newText } = (input ?? {}) as { objectId: string; newText: string };
         const ok = tools.updateText(objectId, newText);
@@ -164,6 +189,41 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       } else if (toolCall.toolName === "getBoardState") {
         const state = tools.getBoardState();
         addToolOutputFn({ tool: "getBoardState", toolCallId: toolCall.toolCallId, output: state });
+      } else if (toolCall.toolName === "createGrid") {
+        const { rows = 2, cols = 2, cells = [], title = null } = (input ?? {}) as {
+          rows?: number;
+          cols?: number;
+          cells?: Array<{ label: string; items: string[]; color?: string }>;
+          title?: string | null;
+        };
+        const ids = tools.createGrid(viewport, rows, cols, cells, title);
+        addToolOutputFn({ tool: "createGrid", toolCallId: toolCall.toolCallId, output: { ids } });
+      } else if (toolCall.toolName === "createSwimlanes") {
+        const { title = null, lanes = [] } = (input ?? {}) as {
+          title?: string | null;
+          lanes?: Array<{ name: string; subs: Array<{ label: string; cards: string[] }> }>;
+        };
+        const ids = tools.createSwimlanes(viewport, title, lanes);
+        addToolOutputFn({ tool: "createSwimlanes", toolCallId: toolCall.toolCallId, output: { ids } });
+      } else if (toolCall.toolName === "createRadialCluster") {
+        const { centralTopic = "", ideas = [], colorTheme = "mixed" } = (input ?? {}) as {
+          centralTopic?: string;
+          ideas?: string[];
+          colorTheme?: "yellow" | "blue" | "green" | "mixed";
+        };
+        const ids = tools.createRadialCluster(viewport, centralTopic, ideas, colorTheme);
+        addToolOutputFn({ tool: "createRadialCluster", toolCallId: toolCall.toolCallId, output: { ids } });
+      } else if (toolCall.toolName === "createLinearFlow") {
+        const { steps: rawSteps = [], direction = "horizontal" } = (input ?? {}) as {
+          steps?: Array<{ label: string; shape?: "rect" | "diamond" | "circle" }>;
+          direction?: "horizontal" | "vertical";
+        };
+        const steps = rawSteps.map((s) => ({
+          label: s.label,
+          shape: (s.shape ?? "rect") as "rect" | "diamond" | "circle",
+        }));
+        const ids = tools.createLinearFlow(viewport, steps, direction);
+        addToolOutputFn({ tool: "createLinearFlow", toolCallId: toolCall.toolCallId, output: { ids } });
       }
     },
   });
