@@ -52,13 +52,18 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   const addToolOutputRef = useRef<((args: { tool: string; toolCallId: string; output: unknown }) => void) | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
+  // Ref ensures prepareSendMessagesRequest always reads latest board state at send time
+  // (avoids stale closure if transport is cached)
+  const boardStateRef = useRef(tools.getBoardState());
+  boardStateRef.current = tools.getBoardState();
+
   const { messages, sendMessage, addToolOutput, stop, status, error, clearError } = useChat({
     transport: new DefaultChatTransport({
       api: "/api/chat",
       prepareSendMessagesRequest: ({ messages }) => ({
         body: {
           messages,
-          boardState: tools.getBoardState(),
+          boardState: boardStateRef.current,
         },
       }),
     }),

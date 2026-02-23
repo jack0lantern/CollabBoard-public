@@ -18,13 +18,20 @@ const handler = async (req: Request, span: LangfuseSpan) => {
     boardState?: { objects: Array<{ id: string; type: string; x: number; y: number; width?: number; height?: number; text?: string; title?: string; selected?: boolean }>; selectedIds: string[] };
   };
 
+  const selectedIds = boardState?.selectedIds ?? [];
+  const hasSelection = selectedIds.length > 0;
+
+  const selectionContext = hasSelection
+    ? `\n**CRITICAL - Deictic resolution:** The user has selected ${selectedIds.length} object(s): ${JSON.stringify(selectedIds)}. When they say "these", "them", "it", "this", "that", "the selected", "this one", or "those", you MUST use ONLY these IDs. NEVER infer which objects from chat history—objects mentioned in previous messages are NOT the selection. If you use chat history to guess, you will modify the wrong objects.\n`
+    : `\n**Deictic resolution:** selectedIds is empty. If the user says "these", "them", "it", etc., ask them to select the objects first.\n`;
+
   const boardContext =
     boardState?.objects != null && boardState.objects.length > 0
       ? `\nCurrent board state (for context—omit x,y when creating to let the client place without overlap):\n${JSON.stringify(boardState, null, 2)}\n`
       : "";
 
   const systemPrompt = `You are an AI assistant for a collaborative whiteboard. You can create and modify shapes, sticky notes, frames, connectors, and draw with the pen on the board. If the user doesn't give you parameters, use defaults. 
-${boardContext}
+${selectionContext}${boardContext}
 **Scope & guard rails:**
 - Only respond to requests related to the whiteboard: creating/editing shapes, sticky notes, frames, connectors, drawing straight lines or curved strokes with the pen, moving or resizing objects, changing colors or text, or arithmetic that supports those tasks.
 - If the user asks something off-topic (e.g., general knowledge, coding help, creative writing, personal advice, or anything unrelated to the board), politely redirect: "I'm here to help with your whiteboard—adding shapes, sticky notes, frames, and connectors. What would you like to create or change on the board?"
@@ -48,7 +55,9 @@ When building flowcharts/diagrams: call ALL createShape tools first in one batch
 then ALL createConnector tools in a second batch using the IDs returned.
 Never interleave shape creation and connector creation.
 
-When the user asks you to add or change something, use the appropriate tool. **Overlap avoidance: When creating new objects (createStickyNote, createShape, createFrame, createStraightLine, createCurvedStroke), always OMIT x and y**—the client will auto-place them without overlap. Only provide x,y when the user explicitly requests a specific position. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.`;
+When the user asks you to add or change something, use the appropriate tool. **Overlap avoidance: When creating new objects (createStickyNote, createShape, createFrame, createStraightLine, createCurvedStroke), always OMIT x and y**—the client will auto-place them without overlap. Only provide x,y when the user explicitly requests a specific position. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.
+
+**Selection & deictic pronouns:** When the user refers to objects with "these", "them", "it", "this", "that", "the selected", "this one", or "those", use ONLY \`selectedIds\` from the board state. NEVER resolve these pronouns from chat history—objects created or mentioned in prior messages are NOT the selection unless they appear in \`selectedIds\`. Call moveObject, resizeObject, changeColor, updateText, etc. once per ID in \`selectedIds\`. If \`selectedIds\` is empty and the user uses such a pronoun, ask them to select the objects first.`;
 
   const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
   const inputText = lastUserMessage
@@ -157,7 +166,8 @@ When the user asks you to add or change something, use the appropriate tool. **O
         }),
       }),
       moveObject: tool({
-        description: "Move or arrangean object to a new position",
+        description:
+          "Move an object to a new position. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds in the board state—never from chat history.",
         inputSchema: z.object({
           objectId: z.string(),
           x: z.number(),
@@ -165,7 +175,8 @@ When the user asks you to add or change something, use the appropriate tool. **O
         }),
       }),
       resizeObject: tool({
-        description: "Resize an object",
+        description:
+          "Resize an object. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds in the board state—never from chat history.",
         inputSchema: z.object({
           objectId: z.string(),
           width: z.number(),
@@ -174,27 +185,30 @@ When the user asks you to add or change something, use the appropriate tool. **O
       }),
       resizeToFitContent: tool({
         description:
-          "Resize an object to fit its content. Works for sticky notes, text objects, shapes with text (rect, circle, diamond, triangle), and frames. For text-based objects, shrinks or grows to fit the text. For frames, resizes to encompass all objects that overlap the frame.",
+          "Resize an object to fit its content. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
         inputSchema: z.object({
           objectId: z.string().describe("ID of the object to resize"),
         }),
       }),
       updateText: tool({
-        description: "Update text of a sticky note",
+        description:
+          "Update text of a sticky note. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
         inputSchema: z.object({
           objectId: z.string(),
           newText: z.string(),
         }),
       }),
       changeColor: tool({
-        description: "Change object color",
+        description:
+          "Change object color. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
         inputSchema: z.object({
           objectId: z.string(),
           color: z.string(),
         }),
       }),
       getBoardState: tool({
-        description: "Get current board objects for context",
+        description:
+          "Get current board objects and selection. Returns { objects, selectedIds }. Use selectedIds for 'these'/'them'/'it'—never infer from chat history.",
         inputSchema: z.object({}),
       }),
       createGrid: tool({

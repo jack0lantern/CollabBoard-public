@@ -145,7 +145,8 @@ export const BOARD_TOOL_DEFINITIONS = [
   },
   {
     name: "moveObject",
-    description: "Move an object to a new position",
+    description:
+      "Move an object. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
     parameters: {
       type: "object",
       properties: {
@@ -158,7 +159,8 @@ export const BOARD_TOOL_DEFINITIONS = [
   },
   {
     name: "resizeObject",
-    description: "Resize an object (rect, circle, diamond, triangle, sticky, frame)",
+    description:
+      "Resize an object. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
     parameters: {
       type: "object",
       properties: {
@@ -171,7 +173,8 @@ export const BOARD_TOOL_DEFINITIONS = [
   },
   {
     name: "updateText",
-    description: "Update the text of a sticky note",
+    description:
+      "Update text of a sticky note. For objectId: use selectedIds for 'these'/'them'/'it'—never chat history.",
     parameters: {
       type: "object",
       properties: {
@@ -183,7 +186,8 @@ export const BOARD_TOOL_DEFINITIONS = [
   },
   {
     name: "changeColor",
-    description: "Change the color of an object",
+    description:
+      "Change object color. For objectId: use selectedIds for 'these'/'them'/'it'—never chat history.",
     parameters: {
       type: "object",
       properties: {
@@ -196,7 +200,7 @@ export const BOARD_TOOL_DEFINITIONS = [
   {
     name: "getBoardState",
     description:
-      "Get the current board objects and selection for context. Returns { objects, selectedIds }. Each object has id, type, x, y, width, height, text, title, color, and selected (true if user has it selected). selectedIds lists IDs of currently selected objects—use this when the user refers to 'these', 'the selected', or 'this one'.",
+      "Get current board objects and selection. Returns { objects, selectedIds }. Use selectedIds for 'these'/'them'/'it'—never infer from chat history.",
     parameters: {
       type: "object",
       properties: {},
