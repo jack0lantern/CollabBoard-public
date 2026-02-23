@@ -35,6 +35,8 @@ ${boardContext}
 
 **Batching: When the user asks for multiple things (e.g., "add a sticky note and a circle", "create 3 shapes", "add a frame and connect it to the note"), make ALL required tool calls in a single response. Batch multiple tool calls together rather than doing them one at a time, especially for drawing with the pen.**
 
+**Drawing tools: For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, triangles, arrows, sharp corners). Points are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
+
 **Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes:**
 - Grid patterns (SWOT, Eisenhower matrix, comparison tables) → createGrid
 - Column layouts with cards (Kanban, swimlanes, user journey) → createSwimlanes

@@ -86,6 +86,64 @@ export const BOARD_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "createStraightLine",
+    description:
+      "Draw straight line segments on the board. Use for geometric shapes, drawings, or anything with sharp corners. Points are relative to (x,y).",
+    parameters: {
+      type: "object",
+      properties: {
+        points: {
+          type: "array",
+          items: { type: "number" },
+          description:
+            "Flat array [x1,y1,x2,y2,...] of coordinates relative to (x,y). Each pair is a vertex; lines connect vertices with no curve. Minimum 4 numbers (2 points).",
+        },
+        x: { type: "number", description: "X position (omit to auto-place)" },
+        y: { type: "number", description: "Y position (omit to auto-place)" },
+        strokeColor: {
+          type: "string",
+          description: "Hex color for the stroke",
+          default: "#1a1a2e",
+        },
+        strokeWidth: {
+          type: "number",
+          description: "Stroke width in pixels",
+          default: 2,
+        },
+      },
+      required: ["points"],
+    },
+  },
+  {
+    name: "createCurvedStroke",
+    description:
+      "Draw smooth curved strokes on the board. Use for organic shapes, smiley faces, waves, or freehand-style illustrations. Points are relative to (x,y); curves are interpolated between them.",
+    parameters: {
+      type: "object",
+      properties: {
+        points: {
+          type: "array",
+          items: { type: "number" },
+          description:
+            "Flat array [x1,y1,x2,y2,...] of coordinates relative to (x,y). Minimum 4 numbers (2 points). More points = smoother curves.",
+        },
+        x: { type: "number", description: "X position (omit to auto-place)" },
+        y: { type: "number", description: "Y position (omit to auto-place)" },
+        strokeColor: {
+          type: "string",
+          description: "Hex color for the stroke",
+          default: "#1a1a2e",
+        },
+        strokeWidth: {
+          type: "number",
+          description: "Stroke width in pixels",
+          default: 2,
+        },
+      },
+      required: ["points"],
+    },
+  },
+  {
     name: "moveObject",
     description: "Move an object to a new position",
     parameters: {
