@@ -26,6 +26,16 @@ function getDisplayErrorMessage(error: { message?: string }): string {
   return msg;
 }
 
+function BouncingEllipsis() {
+  return (
+    <span className="inline-flex gap-0.5" aria-label="Thinking">
+      <span className="animate-bounce-dot inline-block w-1.5 h-1.5 rounded-full bg-current" />
+      <span className="animate-bounce-dot inline-block w-1.5 h-1.5 rounded-full bg-current" />
+      <span className="animate-bounce-dot inline-block w-1.5 h-1.5 rounded-full bg-current" />
+    </span>
+  );
+}
+
 const SUGGESTIONS = [
   "Create a SWOT analysis",
   "Add sticky notes for brainstorming",
@@ -353,12 +363,17 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
                     }
               }
             >
-              {m.parts.map((part, idx) => {
-                if (part.type === "text") {
-                  return <p key={`${m.id}-${String(idx)}`}>{part.text}</p>;
-                }
-                return null;
-              })}
+              {m.role === "assistant" &&
+              !m.parts.some((p) => p.type === "text" && ((p as { text?: string }).text ?? "").trim()) ? (
+                <BouncingEllipsis />
+              ) : (
+                m.parts.map((part, idx) => {
+                  if (part.type === "text") {
+                    return <p key={`${m.id}-${String(idx)}`}>{part.text}</p>;
+                  }
+                  return null;
+                })
+              )}
             </div>
           </div>
         ))}
@@ -366,10 +381,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         {status === "submitted" && (
           <div className="flex justify-start">
             <div
-              className="px-3 py-2 rounded-xl text-sm font-bold"
+              className="px-3 py-2 rounded-xl text-sm font-bold flex items-center min-h-[2.5rem]"
               style={{ background: "#faf0ff", border: "2px solid var(--crayon-purple)", color: "var(--crayon-purple)" }}
             >
-              Thinking... 🖍️
+              <BouncingEllipsis />
             </div>
           </div>
         )}

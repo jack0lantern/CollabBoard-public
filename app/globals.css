@@ -144,6 +144,15 @@ body {
   );
 }
 
+/* Bouncing ellipsis for chat loading state */
+@keyframes bounce-dot {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-4px); }
+}
+.animate-bounce-dot { animation: bounce-dot 1.4s ease-in-out infinite; }
+.animate-bounce-dot:nth-child(2) { animation-delay: 0.2s; }
+.animate-bounce-dot:nth-child(3) { animation-delay: 0.4s; }
+
 /* Custom scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: #f5f5f5; border-radius: 4px; }
