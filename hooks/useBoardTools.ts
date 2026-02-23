@@ -42,7 +42,7 @@ import {
  * Use these methods when the AI returns tool calls to create/update shapes.
  */
 export function useBoardTools() {
-  const { addObject, updateObject, updateMultipleObjects, addObjectsBatch } = useBoardMutations();
+  const { addObject, updateObject, updateMultipleObjects, deleteObject, addObjectsBatch } = useBoardMutations();
   const { objects, objectsRef } = useBoardObjectsContext();
   const { selectedIds } = useSelection();
 
@@ -363,6 +363,16 @@ export function useBoardTools() {
     [objects, updateObject]
   );
 
+  const removeObject = useCallback(
+    (objectId: string) => {
+      const obj = objects[objectId];
+      if (!obj) return false;
+      deleteObject(objectId);
+      return true;
+    },
+    [objects, deleteObject]
+  );
+
   const getBoardState = useCallback(
     (viewport?: Viewport) => {
       return formatBoardStateForAI(objects, selectedIds, viewport);
@@ -483,6 +493,7 @@ export function useBoardTools() {
     resizeToFitContent,
     updateText,
     changeColor,
+    removeObject,
     getBoardState,
   };
 }

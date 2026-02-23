@@ -63,6 +63,7 @@ Placement and references:
 - To avoid overlap, when creating objects (createStickyNote/createShape/createFrame/createStraightLine/createCurvedStroke), omit x and y unless the user explicitly asks for a position.
 - Use hex colors (e.g. #fef08a, #3b82f6, #ef4444).
 - Resolve deictic terms ("these", "them", "it", "this", "that", "selected", etc.) ONLY from selectedIds; never from chat history. If selectedIds is empty, ask the user to select objects first.
+- To remove objects: use deleteObject(objectId). For "delete these" or "remove them", call deleteObject for each ID in selectedIds.
 - For moveObject semantic positioning ("left/right/center/top/bottom/edge"), use viewportBounds. moveObject uses top-left coordinates:
   - left side/edge: x = leftSideBoardX (or leftEdgeBoardX for flush)
   - right side/edge: x = rightEdgeBoardX - object width
@@ -217,6 +218,13 @@ Placement and references:
         inputSchema: z.object({
           objectId: z.string(),
           color: z.string(),
+        }),
+      }),
+      deleteObject: tool({
+        description:
+          "Remove an object from the board. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
+        inputSchema: z.object({
+          objectId: z.string().describe("ID of the object to delete"),
         }),
       }),
       getBoardState: tool({

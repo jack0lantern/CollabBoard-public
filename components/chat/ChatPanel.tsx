@@ -200,6 +200,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const { objectId, color } = (input ?? {}) as { objectId: string; color: string };
         const ok = tools.changeColor(objectId, color);
         addToolOutputFn({ tool: "changeColor", toolCallId: toolCall.toolCallId, output: { success: ok } });
+      } else if (toolCall.toolName === "deleteObject") {
+        const { objectId } = (input ?? {}) as { objectId: string };
+        const ok = tools.removeObject(objectId);
+        addToolOutputFn({ tool: "deleteObject", toolCallId: toolCall.toolCallId, output: { success: ok } });
       } else if (toolCall.toolName === "getBoardState") {
         const state = tools.getBoardState(viewport);
         addToolOutputFn({ tool: "getBoardState", toolCallId: toolCall.toolCallId, output: state });

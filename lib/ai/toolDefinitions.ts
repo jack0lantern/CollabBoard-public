@@ -262,6 +262,18 @@ export const BOARD_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "deleteObject",
+    description:
+      "Remove an object from the board. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds—never from chat history.",
+    parameters: {
+      type: "object",
+      properties: {
+        objectId: { type: "string", description: "ID of the object to delete" },
+      },
+      required: ["objectId"],
+    },
+  },
+  {
     name: "getBoardState",
     description:
       "Get current board objects and selection. Returns { objects, selectedIds }. Use selectedIds for 'these'/'them'/'it'—never infer from chat history.",
