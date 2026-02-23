@@ -204,13 +204,20 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const state = tools.getBoardState(viewport);
         addToolOutputFn({ tool: "getBoardState", toolCallId: toolCall.toolCallId, output: state });
       } else if (toolCall.toolName === "createGrid") {
-        const { rows = 2, cols = 2, cells = [], title = null } = (input ?? {}) as {
+        const { rows = 2, cols = 2, cells = [], title = null, cellType = "labeled" } = (input ?? {}) as {
           rows?: number;
           cols?: number;
-          cells?: Array<{ label: string; items: string[]; color?: string }>;
+          cells?: Array<{ label: string; items?: string[]; color?: string; type?: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled" }>;
           title?: string | null;
+          cellType?: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled";
         };
-        const ids = tools.createGrid(viewport, rows, cols, cells, title);
+        const normalizedCells = cells.map((c) => ({
+          label: c.label,
+          items: c.items ?? [],
+          color: c.color,
+          type: c.type,
+        }));
+        const ids = tools.createGrid(viewport, rows, cols, normalizedCells, title, cellType);
         addToolOutputFn({ tool: "createGrid", toolCallId: toolCall.toolCallId, output: { ids } });
       } else if (toolCall.toolName === "createSwimlanes") {
         const { title = null, lanes = [] } = (input ?? {}) as {

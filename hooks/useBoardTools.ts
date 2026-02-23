@@ -30,6 +30,7 @@ import {
   type ConnectorStyle,
   type CreateShapeType,
   type GridCell,
+  type GridCellType,
   type SwimlaneItem,
   type FlowStep,
   type Viewport,
@@ -370,11 +371,12 @@ export function useBoardTools() {
       rows: number,
       cols: number,
       cells: GridCell[],
-      title: string | null
+      title: string | null,
+      cellType: GridCellType = "labeled"
     ): string[] => {
       const center = getViewportCenter(viewport);
       const baseZ = getNextZIndex(objectsRef.current);
-      const objs = buildGrid(center.x, center.y, rows, cols, cells, title, baseZ);
+      const objs = buildGrid(center.x, center.y, rows, cols, cells, title, baseZ, cellType);
       addObjectsBatch(objs);
       return objs.map((o) => o.id);
     },

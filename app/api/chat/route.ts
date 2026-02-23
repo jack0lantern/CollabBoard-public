@@ -57,8 +57,8 @@ ${selectionContext}${boardContext}
 
 **Drawing tools: For simple shapes (rectangles, circles, diamonds, triangles), use createShape—ideal for diagrams, flowcharts, and structured drawings. For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, arrows, sharp corners). Points for pen tools are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
 
-**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes:**
-- Grid patterns (SWOT, Eisenhower matrix, comparison tables) → createGrid
+**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes. createGrid has PRIORITY for any grid-like request (2x3 grid, grid of stickies, circles, rects, pros/cons, SWOT, etc.).**
+- Grid layouts (createGrid): Use for ANY n×m grid. cellType: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled". Each cell = one object of that type. "labeled" = compound rect with header + bullet items (SWOT, Eisenhower). For "2x3 grid of sticky notes for pros and cons" → cellType: "sticky", cells: [{label:"Pro 1"},...]. For "3x2 grid of circles" → cellType: "circle", cells: [{label:"A"},...].
 - Column layouts with cards (Kanban, swimlanes, user journey) → createSwimlanes
 - Radial brainstorming clusters → createRadialCluster
 - Flowcharts and process diagrams → createLinearFlow
@@ -235,20 +235,30 @@ Use each object's width/height from the board state. If viewportBounds is missin
       }),
       createGrid: tool({
         description:
-          "Create a grid of labeled cells, each with bullet-point items and an optional color. Use for SWOT analysis (2×2), Eisenhower matrix (2×2 urgency/importance), priority matrix (3×3), comparison tables, or any n×m labeled grid.",
+          "Create a grid of objects. PREFER for ANY grid request. cellType: sticky | rect | circle | diamond | triangle | labeled. Each cell = one object of that type. labeled = compound rect with header + bullet items (SWOT, Eisenhower).",
         inputSchema: z.object({
           rows: z.number().int().min(1).max(5).describe("Number of rows"),
           cols: z.number().int().min(1).max(5).describe("Number of columns"),
+          cellType: z
+            .enum(["sticky", "rect", "circle", "diamond", "triangle", "labeled"])
+            .default("labeled")
+            .describe(
+              "Object type per cell: sticky, rect, circle, diamond, triangle, or labeled (compound rect with header+items)"
+            ),
           cells: z
             .array(
               z.object({
-                label: z.string().describe("Cell header label"),
-                items: z.array(z.string()).describe("Bullet point items for this cell"),
-                color: z.string().optional().describe("Background hex color for this cell"),
+                label: z.string().describe("Cell text (sticky/shapes) or header (labeled)"),
+                items: z.array(z.string()).optional().describe("Bullet items (labeled only)"),
+                color: z.string().optional().describe("Hex color for this cell"),
+                type: z
+                  .enum(["sticky", "rect", "circle", "diamond", "triangle", "labeled"])
+                  .optional()
+                  .describe("Override cell type for this cell"),
               })
             )
             .describe(
-              "Row-major order: cells[0] is top-left, cells[cols-1] is top-right, etc. Must have exactly rows×cols entries."
+              "Row-major order. For sticky grid: [{label:'Pro 1'},{label:'Pro 2'},...]. For labeled: [{label:'Strengths',items:['...']},...]"
             ),
           title: z.string().nullable().default(null).describe("Optional outer frame title"),
         }),

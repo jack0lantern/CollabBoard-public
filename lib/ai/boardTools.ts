@@ -309,10 +309,15 @@ export function buildConnectorObject(
 
 // --- Compound layout types ---
 
+/** Cell object type. sticky/rect/circle/diamond/triangle = single object; labeled = compound rect with header + bullet items */
+export type GridCellType = "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled";
+
 export interface GridCell {
   label: string;
-  items: string[];
+  items?: string[];
   color?: string;
+  /** Override cell type for this cell. Default: use grid cellType */
+  type?: GridCellType;
 }
 
 export interface SwimlaneSub {
@@ -334,6 +339,10 @@ export interface FlowStep {
 
 const CELL_W = 280;
 const CELL_H = 260;
+const SHAPE_CELL_W = 160;
+const SHAPE_CELL_H = 120;
+const STICKY_CELL_W = 200;
+const STICKY_CELL_H = 150;
 const GAP = 12;
 const LABEL_H = 36;
 const OUTER_PADDING = 28;
@@ -380,6 +389,22 @@ function computeRadialPositions(
   return result;
 }
 
+function getCellDimensions(cellType: GridCellType): { w: number; h: number } {
+  switch (cellType) {
+    case "sticky":
+      return { w: STICKY_CELL_W, h: STICKY_CELL_H };
+    case "labeled":
+      return { w: CELL_W, h: CELL_H };
+    case "rect":
+    case "circle":
+    case "diamond":
+    case "triangle":
+      return { w: SHAPE_CELL_W, h: SHAPE_CELL_H };
+    default:
+      return { w: CELL_W, h: CELL_H };
+  }
+}
+
 export function buildGrid(
   cx: number,
   cy: number,
@@ -387,14 +412,16 @@ export function buildGrid(
   cols: number,
   cells: GridCell[],
   title: string | null,
-  startZIndex: number
+  startZIndex: number,
+  cellType: GridCellType = "labeled"
 ): ObjectData[] {
   const result: ObjectData[] = [];
   const totalCells = rows * cols;
   const cellCount = Math.min(cells.length, totalCells);
 
-  const gridW = cols * CELL_W + (cols - 1) * GAP;
-  const gridH = rows * CELL_H + (rows - 1) * GAP;
+  const { w: cellW, h: cellH } = getCellDimensions(cellType);
+  const gridW = cols * cellW + (cols - 1) * GAP;
+  const gridH = rows * cellH + (rows - 1) * GAP;
   const outerW = title != null ? gridW + 2 * OUTER_PADDING : gridW;
   const outerH = title != null ? gridH + 2 * OUTER_PADDING + TITLE_FRAME_H : gridH;
   const originX = cx - outerW / 2;
@@ -415,41 +442,87 @@ export function buildGrid(
     const cell = cells[i];
     const row = Math.floor(i / cols);
     const col = i % cols;
-    const cellX = gridOriginX + col * (CELL_W + GAP);
-    const cellY = gridOriginY + row * (CELL_H + GAP);
-    const cellColor = cell.color ?? DEFAULT_CELL_COLORS[i % DEFAULT_CELL_COLORS.length];
+    const cellX = gridOriginX + col * (cellW + GAP);
+    const cellY = gridOriginY + row * (cellH + GAP);
+    const effectiveType = (cell.type ?? cellType) as GridCellType;
+    const cellColor =
+      cell.color ??
+      (effectiveType === "labeled"
+        ? DEFAULT_CELL_COLORS[i % DEFAULT_CELL_COLORS.length]
+        : DEFAULT_COLORS[i % DEFAULT_COLORS.length]);
 
-    result.push(
-      buildShapeObject("rect", cellX, cellY, CELL_W, CELL_H, cellColor, z++, crypto.randomUUID())
-    );
-    const labelRect = buildShapeObject(
-      "rect",
-      cellX,
-      cellY,
-      CELL_W,
-      LABEL_H,
-      "#f3f4f6",
-      z++,
-      crypto.randomUUID(),
-      cell.label
-    );
-    result.push({ ...labelRect, textColor: "#1f2937" });
-    const itemsText =
-      cell.items.length > 0 ? cell.items.map((it) => `• ${it}`).join("\n") : "";
-    const contentW = CELL_W - 16;
-    const contentH = CELL_H - LABEL_H - 16;
-    const contentRect = buildShapeObject(
-      "rect",
-      cellX + 8,
-      cellY + LABEL_H + 8,
-      contentW,
-      contentH,
-      "#ffffff",
-      z++,
-      crypto.randomUUID(),
-      itemsText
-    );
-    result.push({ ...contentRect, textColor: "#374151" });
+    if (effectiveType === "sticky") {
+      const items = cell.items ?? [];
+      const text =
+        items.length > 0
+          ? `${cell.label}\n${items.map((it) => `• ${it}`).join("\n")}`
+          : cell.label;
+      result.push(
+        buildStickyNoteObject(
+          text,
+          cellX,
+          cellY,
+          cellColor,
+          z++,
+          crypto.randomUUID(),
+          cellW,
+          cellH
+        )
+      );
+    } else if (
+      effectiveType === "rect" ||
+      effectiveType === "circle" ||
+      effectiveType === "diamond" ||
+      effectiveType === "triangle"
+    ) {
+      const shapeType = effectiveType as CreateShapeType;
+      result.push(
+        buildShapeObject(
+          shapeType,
+          cellX,
+          cellY,
+          cellW,
+          cellH,
+          cellColor,
+          z++,
+          crypto.randomUUID(),
+          cell.label || undefined
+        )
+      );
+    } else {
+      const items = cell.items ?? [];
+      result.push(
+        buildShapeObject("rect", cellX, cellY, cellW, cellH, cellColor, z++, crypto.randomUUID())
+      );
+      const labelRect = buildShapeObject(
+        "rect",
+        cellX,
+        cellY,
+        cellW,
+        LABEL_H,
+        "#f3f4f6",
+        z++,
+        crypto.randomUUID(),
+        cell.label
+      );
+      result.push({ ...labelRect, textColor: "#1f2937" });
+      const itemsText =
+        items.length > 0 ? items.map((it) => `• ${it}`).join("\n") : "";
+      const contentW = cellW - 16;
+      const contentH = cellH - LABEL_H - 16;
+      const contentRect = buildShapeObject(
+        "rect",
+        cellX + 8,
+        cellY + LABEL_H + 8,
+        contentW,
+        contentH,
+        "#ffffff",
+        z++,
+        crypto.randomUUID(),
+        itemsText
+      );
+      result.push({ ...contentRect, textColor: "#374151" });
+    }
   }
 
   return result;

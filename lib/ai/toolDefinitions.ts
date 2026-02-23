@@ -51,6 +51,52 @@ export const BOARD_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "createGrid",
+    description:
+      "Create a grid of objects. PREFER for ANY grid request. cellType: sticky | rect | circle | diamond | triangle | labeled. Each cell = one object of that type.",
+    parameters: {
+      type: "object",
+      properties: {
+        rows: { type: "number", description: "Number of rows" },
+        cols: { type: "number", description: "Number of columns" },
+        cellType: {
+          type: "string",
+          enum: ["sticky", "rect", "circle", "diamond", "triangle", "labeled"],
+          description: "Object type per cell",
+          default: "labeled",
+        },
+        cells: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              label: { type: "string", description: "Cell text or header" },
+              items: {
+                type: "array",
+                items: { type: "string" },
+                description: "Bullet items (labeled only)",
+              },
+              color: { type: "string", description: "Hex color" },
+              type: {
+                type: "string",
+                enum: ["sticky", "rect", "circle", "diamond", "triangle", "labeled"],
+                description: "Override per cell",
+              },
+            },
+            required: ["label"],
+          },
+          description: "Row-major order, at least rows×cols entries",
+        },
+        title: {
+          type: "string",
+          nullable: true,
+          description: "Optional frame title",
+        },
+      },
+      required: ["rows", "cols", "cells"],
+    },
+  },
+  {
     name: "createFrame",
     description: "Create a frame/container on the board",
     parameters: {
