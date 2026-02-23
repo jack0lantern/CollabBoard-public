@@ -4,12 +4,10 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { useBoardTools } from "@/hooks/useBoardTools";
 import { useBoardObjectsContext } from "@/hooks/useBoardObjects";
+import { useSelection } from "@/hooks/useSelection";
 import { useViewport } from "@/components/providers/ViewportProvider";
 import { getNextPositionForNewObject } from "@/lib/ai/boardTools";
 import { useRef, useEffect, useState } from "react";
-import { useSelection } from "@/components/providers/SelectionProvider";
-
-const AMBIGUOUS_PRONOUN_RE = /\b(these|those|them|this|it)\b/i;
 
 const USER_FRIENDLY_ERROR = "Something went wrong. Please try again.";
 
@@ -46,11 +44,11 @@ const SUGGESTIONS = [
 export function ChatPanel({ onClose }: { onClose: () => void }) {
   const tools = useBoardTools();
   const { objectsRef } = useBoardObjectsContext();
-  const { selectedIds } = useSelection();
   const viewport = useViewport();
+  const { selectedIds, clearSelection } = useSelection();
+  const selectionCount = selectedIds.length;
+  const hasSelection = selectionCount > 0;
   const [input, setInput] = useState("");
-  const [pendingMessage, setPendingMessage] = useState<string | null>(null);
-  const [selectedCount, setSelectedCount] = useState(0);
   const addToolOutputRef = useRef<((args: { tool: string; toolCallId: string; output: unknown }) => void) | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
@@ -242,19 +240,6 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
     addToolOutputRef.current = (args) => { void addToolOutput(args); };
   }, [addToolOutput]);
 
-  function sendWithSelectedContext() {
-    if (!pendingMessage) return;
-    const selectionNote = `[Referring to the ${selectedCount} shape${selectedCount !== 1 ? "s" : ""} currently selected on the canvas] ${pendingMessage}`;
-    void sendMessage({ text: selectionNote });
-    setPendingMessage(null);
-  }
-
-  function sendWithChatContext() {
-    if (!pendingMessage) return;
-    void sendMessage({ text: pendingMessage });
-    setPendingMessage(null);
-  }
-
   useEffect(() => {
     const el = messagesContainerRef.current;
     if (el) {
@@ -390,78 +375,48 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
-      {/* Disambiguation banner */}
-      {pendingMessage !== null && (
-        <div
-          className="mx-3 mb-2 px-3 py-2 rounded-xl text-sm font-semibold flex flex-col gap-2"
-          style={{
-            background: "#fffbeb",
-            border: "2px solid var(--crayon-yellow)",
-          }}
-        >
-          <span className="text-xs font-bold" style={{ color: "#92400e" }}>
-            ✏️ &ldquo;these&rdquo; is ambiguous — did you mean:
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={sendWithSelectedContext}
-              className="flex-1 px-2 py-1.5 rounded-lg text-xs font-bold transition-all hover:-translate-y-0.5"
-              style={{
-                background: "var(--crayon-blue)",
-                color: "white",
-                border: "2px solid #0046cc",
-                boxShadow: "2px 2px 0 #0046cc",
-              }}
-            >
-              ◉ {selectedCount} selected shape{selectedCount !== 1 ? "s" : ""}
-            </button>
-            <button
-              type="button"
-              onClick={sendWithChatContext}
-              className="flex-1 px-2 py-1.5 rounded-lg text-xs font-bold transition-all hover:-translate-y-0.5"
-              style={{
-                background: "white",
-                color: "#1a1a2e",
-                border: "2px solid #1a1a2e",
-                boxShadow: "2px 2px 0 #1a1a2e",
-              }}
-            >
-              Chat context
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Input */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           const trimmed = input.trim();
           if (!trimmed) return;
-          if (selectedIds.length > 0 && messages.length > 0 && AMBIGUOUS_PRONOUN_RE.test(trimmed)) {
-            setSelectedCount(selectedIds.length);
-            setPendingMessage(trimmed);
-            setInput("");
-          } else {
-            void sendMessage({ text: trimmed });
-            setInput("");
-          }
+          void sendMessage({ text: trimmed });
+          setInput("");
         }}
         className="p-3"
         style={{ borderTop: "3px solid #1a1a2e" }}
       >
+        {hasSelection && (
+          <div className="px-3 pb-0 pt-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold" style={{ color: "var(--crayon-purple)" }}>
+              {selectionCount} object{selectionCount !== 1 ? "s" : ""} selected
+            </span>
+            <button
+              type="button"
+              onClick={clearSelection}
+              className="text-xs font-bold hover:opacity-70 transition-opacity"
+              style={{ color: "var(--crayon-purple)" }}
+            >
+              Deselect
+            </button>
+          </div>
+        )}
         <div className="flex gap-2">
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask me anything... ✏️"
+            placeholder={
+              hasSelection
+                ? `What do you want to do with these ${selectionCount} object${selectionCount !== 1 ? "s" : ""}? ✏️`
+                : "Ask me anything... ✏️"
+            }
             className="flex-1 px-3 py-2 rounded-xl text-sm font-semibold focus:outline-none transition-all"
             style={{
               border: "2.5px solid #1a1a2e",
               boxShadow: "2px 2px 0 #1a1a2e",
             }}
-            disabled={status === "submitted" || pendingMessage !== null}
+            disabled={status === "submitted"}
           />
           {status === "submitted" ? (
             <button
@@ -480,7 +435,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           ) : (
             <button
               type="submit"
-              disabled={!input.trim() || pendingMessage !== null}
+              disabled={!input.trim()}
               className="crayon-btn crayon-btn-purple px-3 py-2 text-sm disabled:opacity-50"
             >
               Send
