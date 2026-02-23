@@ -57,8 +57,9 @@ ${selectionContext}${boardContext}
 
 **Drawing tools: For simple shapes (rectangles, circles, diamonds, triangles), use createShape—ideal for diagrams, flowcharts, and structured drawings. For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, arrows, sharp corners). Points for pen tools are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
 
-**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes. createGrid has PRIORITY for any grid-like request (2x3 grid, grid of stickies, circles, rects, pros/cons, SWOT, etc.).**
-- Grid layouts (createGrid): Use for ANY n×m grid. cellType: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled". Each cell = one object of that type. "labeled" = compound rect with header + bullet items (SWOT, Eisenhower). For "2x3 grid of sticky notes for pros and cons" → cellType: "sticky", cells: [{label:"Pro 1"},...]. For "3x2 grid of circles" → cellType: "circle", cells: [{label:"A"},...].
+**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes.**
+- **arrangeInGrid**: When the user says "arrange these/selected/existing into a grid", "organize these in a 2x3 grid", etc., use arrangeInGrid with objectIds from selectedIds. This MOVES existing objects—does NOT create new ones. Never use createGrid for arranging existing objects.
+- Grid layouts (createGrid): Use ONLY when creating NEW objects. cellType: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled". For "2x3 grid of sticky notes for pros and cons" → cellType: "sticky", cells: [{label:"Pro 1"},...]. For "3x2 grid of circles" → cellType: "circle", cells: [{label:"A"},...].
 - Column layouts with cards (Kanban, swimlanes, user journey) → createSwimlanes
 - Radial brainstorming clusters → createRadialCluster
 - Flowcharts and process diagrams → createLinearFlow
@@ -233,9 +234,18 @@ Use each object's width/height from the board state. If viewportBounds is missin
           "Get current board objects and selection. Returns { objects, selectedIds }. Use selectedIds for 'these'/'them'/'it'—never infer from chat history.",
         inputSchema: z.object({}),
       }),
+      arrangeInGrid: tool({
+        description:
+          "Arrange EXISTING objects into a grid. MOVES objects—does NOT create new ones. Use when user says 'arrange these/selected into a grid', 'organize these in a 2x3 grid'. objectIds MUST come from selectedIds.",
+        inputSchema: z.object({
+          objectIds: z.array(z.string()).min(1).describe("IDs of objects to arrange (use selectedIds)"),
+          rows: z.number().int().min(1).max(5).describe("Number of rows"),
+          cols: z.number().int().min(1).max(5).describe("Number of columns"),
+        }),
+      }),
       createGrid: tool({
         description:
-          "Create a grid of objects. PREFER for ANY grid request. cellType: sticky | rect | circle | diamond | triangle | labeled. Each cell = one object of that type. labeled = compound rect with header + bullet items (SWOT, Eisenhower).",
+          "Create NEW objects in a grid. Use ONLY when creating new content. NOT for arranging existing objects—use arrangeInGrid for that. cellType: sticky | rect | circle | diamond | triangle | labeled.",
         inputSchema: z.object({
           rows: z.number().int().min(1).max(5).describe("Number of rows"),
           cols: z.number().int().min(1).max(5).describe("Number of columns"),

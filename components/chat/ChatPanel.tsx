@@ -203,6 +203,14 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       } else if (toolCall.toolName === "getBoardState") {
         const state = tools.getBoardState(viewport);
         addToolOutputFn({ tool: "getBoardState", toolCallId: toolCall.toolCallId, output: state });
+      } else if (toolCall.toolName === "arrangeInGrid") {
+        const { objectIds = [], rows = 2, cols = 2 } = (input ?? {}) as {
+          objectIds?: string[];
+          rows?: number;
+          cols?: number;
+        };
+        const ok = tools.arrangeInGrid(viewport, objectIds, rows, cols);
+        addToolOutputFn({ tool: "arrangeInGrid", toolCallId: toolCall.toolCallId, output: { success: ok } });
       } else if (toolCall.toolName === "createGrid") {
         const { rows = 2, cols = 2, cells = [], title = null, cellType = "labeled" } = (input ?? {}) as {
           rows?: number;

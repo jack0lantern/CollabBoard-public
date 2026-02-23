@@ -27,6 +27,7 @@ import {
   buildRadialCluster,
   buildLinearFlow,
   formatBoardStateForAI,
+  computeArrangeInGridPositions,
   type ConnectorStyle,
   type CreateShapeType,
   type GridCell,
@@ -41,7 +42,7 @@ import {
  * Use these methods when the AI returns tool calls to create/update shapes.
  */
 export function useBoardTools() {
-  const { addObject, updateObject, addObjectsBatch } = useBoardMutations();
+  const { addObject, updateObject, updateMultipleObjects, addObjectsBatch } = useBoardMutations();
   const { objects, objectsRef } = useBoardObjectsContext();
   const { selectedIds } = useSelection();
 
@@ -365,6 +366,31 @@ export function useBoardTools() {
     [objects, selectedIds]
   );
 
+  const arrangeInGrid = useCallback(
+    (
+      viewport: Viewport,
+      objectIds: string[],
+      rows: number,
+      cols: number
+    ): boolean => {
+      const center = getViewportCenter(viewport);
+      const positions = computeArrangeInGridPositions(
+        objectsRef.current,
+        objectIds,
+        rows,
+        cols,
+        center.x,
+        center.y
+      );
+      if (positions.length === 0) return false;
+      updateMultipleObjects(
+        positions.map(({ id, x, y }) => ({ id, updates: { x, y } }))
+      );
+      return true;
+    },
+    [updateMultipleObjects]
+  );
+
   const createGrid = useCallback(
     (
       viewport: Viewport,
@@ -443,6 +469,7 @@ export function useBoardTools() {
     createConnector,
     createStraightLine,
     createCurvedStroke,
+    arrangeInGrid,
     createGrid,
     createSwimlanes,
     createRadialCluster,

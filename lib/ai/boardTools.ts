@@ -389,6 +389,66 @@ function computeRadialPositions(
   return result;
 }
 
+/** Gap for arrangeInGrid layout */
+const ARRANGE_GAP = 16;
+
+/**
+ * Compute new (x,y) positions to arrange existing objects in a grid.
+ * Does NOT create objects—only returns positions for moving them.
+ * Skips line/pen objects. Uses object bounding boxes; centers each object in its cell.
+ */
+export function computeArrangeInGridPositions(
+  objects: Record<string, ObjectData>,
+  objectIds: string[],
+  rows: number,
+  cols: number,
+  cx: number,
+  cy: number
+): Array<{ id: string; x: number; y: number }> {
+  const result: Array<{ id: string; x: number; y: number }> = [];
+  const arrangerIds = objectIds.filter((id) => {
+    const obj = objects[id];
+    return obj != null && obj.type !== "line" && obj.type !== "pen";
+  });
+  const count = Math.min(arrangerIds.length, rows * cols);
+  if (count === 0) return result;
+
+  let maxW = 0;
+  let maxH = 0;
+  const bounds: Array<{ id: string; w: number; h: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const obj = objects[arrangerIds[i]];
+    if (!obj) continue;
+    const box = getObjectBoundingBox(obj);
+    maxW = Math.max(maxW, box.width);
+    maxH = Math.max(maxH, box.height);
+    bounds.push({ id: obj.id, w: box.width, h: box.height });
+  }
+
+  const cellW = maxW + ARRANGE_GAP;
+  const cellH = maxH + ARRANGE_GAP;
+  const gridW = cols * cellW + (cols - 1) * ARRANGE_GAP;
+  const gridH = rows * cellH + (rows - 1) * ARRANGE_GAP;
+  const originX = cx - gridW / 2;
+  const originY = cy - gridH / 2;
+
+  for (let i = 0; i < bounds.length; i++) {
+    const { id, w, h } = bounds[i];
+    const obj = objects[id];
+    if (!obj) continue;
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    const cellX = originX + col * (cellW + ARRANGE_GAP);
+    const cellY = originY + row * (cellH + ARRANGE_GAP);
+    const boxLeft = cellX + (cellW - w) / 2;
+    const boxTop = cellY + (cellH - h) / 2;
+    const x = obj.type === "circle" ? boxLeft + w / 2 : boxLeft;
+    const y = obj.type === "circle" ? boxTop + h / 2 : boxTop;
+    result.push({ id, x, y });
+  }
+  return result;
+}
+
 function getCellDimensions(cellType: GridCellType): { w: number; h: number } {
   switch (cellType) {
     case "sticky":

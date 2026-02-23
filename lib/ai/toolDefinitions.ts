@@ -51,6 +51,24 @@ export const BOARD_TOOL_DEFINITIONS = [
     },
   },
   {
+    name: "arrangeInGrid",
+    description:
+      "Arrange EXISTING objects into a grid. MOVES objects—does NOT create new ones. Use when user says 'arrange these/selected into a grid'. objectIds from selectedIds.",
+    parameters: {
+      type: "object",
+      properties: {
+        objectIds: {
+          type: "array",
+          items: { type: "string" },
+          description: "IDs of objects to arrange (use selectedIds)",
+        },
+        rows: { type: "number", description: "Number of rows" },
+        cols: { type: "number", description: "Number of columns" },
+      },
+      required: ["objectIds", "rows", "cols"],
+    },
+  },
+  {
     name: "createGrid",
     description:
       "Create a grid of objects. PREFER for ANY grid request. cellType: sticky | rect | circle | diamond | triangle | labeled. Each cell = one object of that type.",
