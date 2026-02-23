@@ -563,7 +563,10 @@ export function buildRadialCluster(
     )
   );
 
-  const radius = Math.max(280, ideas.length * 65);
+  /** Minimum radius ensures clearance from central sticky; per-idea factor prevents overlap at high counts */
+  const RADIAL_MIN_RADIUS = 320;
+  const RADIAL_PER_IDEA = 80;
+  const radius = Math.max(RADIAL_MIN_RADIUS, ideas.length * RADIAL_PER_IDEA);
   const positions = computeRadialPositions(cx, cy, radius, ideas.length, ideaW, ideaH, -90);
 
   for (let i = 0; i < ideas.length; i++) {
