@@ -53,9 +53,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   const messagesContainerRef = useRef<HTMLDivElement>(null);
 
   // Ref ensures prepareSendMessagesRequest always reads latest board state at send time
-  // (avoids stale closure if transport is cached)
-  const boardStateRef = useRef(tools.getBoardState());
-  boardStateRef.current = tools.getBoardState();
+  // (avoids stale closure if transport is cached). Include viewport for semantic positioning.
+  const boardStateRef = useRef(tools.getBoardState(viewport));
+  boardStateRef.current = tools.getBoardState(viewport);
 
   const { messages, sendMessage, addToolOutput, stop, status, error, clearError } = useChat({
     transport: new DefaultChatTransport({
@@ -91,7 +91,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         addToolOutputFn({ tool: "createStickyNote", toolCallId: toolCall.toolCallId, output: { id } });
       } else if (toolCall.toolName === "createShape") {
         const { type, x, y, width, height, color, text } = (input ?? {}) as {
-          type?: "rect" | "circle"; x?: number; y?: number; width?: number; height?: number; color?: string; text?: string;
+          type?: "rect" | "circle" | "diamond" | "triangle"; x?: number; y?: number; width?: number; height?: number; color?: string; text?: string;
         };
         const shapeW = typeof width === "number" ? width : 100;
         const shapeH = typeof height === "number" ? height : 100;
@@ -99,8 +99,9 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           typeof x === "number" && typeof y === "number"
             ? { x, y }
             : getNextPositionForNewObject(viewport, objectsRef.current, shapeW, shapeH);
+        const shapeType = type === "circle" || type === "diamond" || type === "triangle" ? type : "rect";
         const id = tools.createShape(
-          type === "circle" ? "circle" : "rect",
+          shapeType,
           defaultPos.x,
           defaultPos.y,
           shapeW,
@@ -200,7 +201,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         const ok = tools.changeColor(objectId, color);
         addToolOutputFn({ tool: "changeColor", toolCallId: toolCall.toolCallId, output: { success: ok } });
       } else if (toolCall.toolName === "getBoardState") {
-        const state = tools.getBoardState();
+        const state = tools.getBoardState(viewport);
         addToolOutputFn({ tool: "getBoardState", toolCallId: toolCall.toolCallId, output: state });
       } else if (toolCall.toolName === "createGrid") {
         const { rows = 2, cols = 2, cells = [], title = null } = (input ?? {}) as {

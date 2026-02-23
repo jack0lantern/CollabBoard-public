@@ -15,7 +15,20 @@ type LangfuseSpan = { update: (a: object) => void; updateTrace: (a: object) => v
 const handler = async (req: Request, span: LangfuseSpan) => {
   const { messages, boardState } = (await req.json()) as {
     messages: UIMessage[];
-    boardState?: { objects: Array<{ id: string; type: string; x: number; y: number; width?: number; height?: number; text?: string; title?: string; selected?: boolean }>; selectedIds: string[] };
+    boardState?: {
+      objects: Array<{ id: string; type: string; x: number; y: number; width?: number; height?: number; text?: string; title?: string; selected?: boolean }>;
+      selectedIds: string[];
+      viewportBounds?: {
+        leftEdgeBoardX: number;
+        rightEdgeBoardX: number;
+        topEdgeBoardY: number;
+        bottomEdgeBoardY: number;
+        centerBoardX: number;
+        centerBoardY: number;
+        leftSideBoardX: number;
+        rightSideBoardX: number;
+      };
+    };
   };
 
   const selectedIds = boardState?.selectedIds ?? [];
@@ -42,7 +55,7 @@ ${selectionContext}${boardContext}
 
 **Batching: When the user asks for multiple things (e.g., "add a sticky note and a circle", "create 3 shapes", "add a frame and connect it to the note"), make ALL required tool calls in a single response. Batch multiple tool calls together rather than doing them one at a time, especially for drawing with the pen.**
 
-**Drawing tools: For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, triangles, arrows, sharp corners). Points are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
+**Drawing tools: For simple shapes (rectangles, circles, diamonds, triangles), use createShape—ideal for diagrams, flowcharts, and structured drawings. For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, arrows, sharp corners). Points for pen tools are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
 
 **Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes:**
 - Grid patterns (SWOT, Eisenhower matrix, comparison tables) → createGrid
@@ -57,7 +70,16 @@ Never interleave shape creation and connector creation.
 
 When the user asks you to add or change something, use the appropriate tool. **Overlap avoidance: When creating new objects (createStickyNote, createShape, createFrame, createStraightLine, createCurvedStroke), always OMIT x and y**—the client will auto-place them without overlap. Only provide x,y when the user explicitly requests a specific position. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.
 
-**Selection & deictic pronouns:** When the user refers to objects with "these", "them", "it", "this", "that", "the selected", "this one", or "those", use ONLY \`selectedIds\` from the board state. NEVER resolve these pronouns from chat history—objects created or mentioned in prior messages are NOT the selection unless they appear in \`selectedIds\`. Call moveObject, resizeObject, changeColor, updateText, etc. once per ID in \`selectedIds\`. If \`selectedIds\` is empty and the user uses such a pronoun, ask them to select the objects first.`;
+**Selection & deictic pronouns:** When the user refers to objects with "these", "them", "it", "this", "that", "the selected", "this one", or "those", use ONLY \`selectedIds\` from the board state. NEVER resolve these pronouns from chat history—objects created or mentioned in prior messages are NOT the selection unless they appear in \`selectedIds\`. Call moveObject, resizeObject, changeColor, updateText, etc. once per ID in \`selectedIds\`. If \`selectedIds\` is empty and the user uses such a pronoun, ask them to select the objects first.
+
+**Positioning with moveObject:** When the user says "left side", "right side", "center", "top", "bottom", or "edge" of the view, use \`viewportBounds\` from the board state to compute exact x,y. moveObject uses top-left corner (x,y):
+- "Left side" / "left edge" → x = viewportBounds.leftSideBoardX (or leftEdgeBoardX for flush).
+- "Right side" / "right edge" → x = viewportBounds.rightEdgeBoardX minus object width.
+- "Center" horizontally → x = viewportBounds.centerBoardX minus (object width / 2).
+- "Top" → y = viewportBounds.topEdgeBoardY.
+- "Bottom" → y = viewportBounds.bottomEdgeBoardY minus object height.
+- "Center" vertically → y = viewportBounds.centerBoardY minus (object height / 2).
+Use each object's width/height from the board state. If viewportBounds is missing, infer from object positions.`;
 
   const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
   const inputText = lastUserMessage
@@ -104,9 +126,9 @@ When the user asks you to add or change something, use the appropriate tool. **O
         }),
       }),
       createShape: tool({
-        description: "Create a rectangle or circle. Optionally add text inside the shape.",
+        description: "Create a rectangle, circle, diamond, or triangle. Use for diagrams, flowcharts, or simple drawings. Optionally add text inside the shape.",
         inputSchema: z.object({
-          type: z.enum(["rect", "circle"]),
+          type: z.enum(["rect", "circle", "diamond", "triangle"]),
           x: z.number().optional().describe("X position (omit to place on left side of view)"),
           y: z.number().optional().describe("Y position (omit to place on left side of view)"),
           width: z.number(),
@@ -167,11 +189,11 @@ When the user asks you to add or change something, use the appropriate tool. **O
       }),
       moveObject: tool({
         description:
-          "Move an object to a new position. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds in the board state—never from chat history.",
+          "Move an object to a new position. For objectId: when the user says 'these'/'them'/'it', use IDs from selectedIds. For 'left side', 'right side', 'center', etc., use viewportBounds from board state to compute x,y (e.g. left side → x = leftSideBoardX, center → x = centerBoardX - width/2).",
         inputSchema: z.object({
           objectId: z.string(),
-          x: z.number(),
-          y: z.number(),
+          x: z.number().describe("Board X coordinate. Use viewportBounds for semantic positions."),
+          y: z.number().describe("Board Y coordinate. Use viewportBounds for semantic positions."),
         }),
       }),
       resizeObject: tool({

@@ -56,6 +56,46 @@ export function getDefaultObjectPosition(viewport: Viewport): { x: number; y: nu
   };
 }
 
+/** Viewport bounds in board coordinates, for AI positioning (e.g. "left side of view") */
+export interface ViewportBoundsForAI {
+  leftEdgeBoardX: number;
+  rightEdgeBoardX: number;
+  topEdgeBoardY: number;
+  bottomEdgeBoardY: number;
+  centerBoardX: number;
+  centerBoardY: number;
+  /** Left edge + padding—use for "left side" alignment (matches new object placement) */
+  leftSideBoardX: number;
+  /** Right edge - padding—use for "right side" alignment */
+  rightSideBoardX: number;
+}
+
+/**
+ * Get viewport bounds in board coordinates.
+ * Use when the AI needs to position objects at "left side", "right side", "center" of the visible area.
+ */
+export function getViewportBounds(viewport: Viewport): ViewportBoundsForAI {
+  const { position, scale, dimensions } = viewport;
+  const leftEdgeBoardX = -position.x / scale;
+  const topEdgeBoardY = -position.y / scale;
+  const visibleW = dimensions.width / scale;
+  const visibleH = dimensions.height / scale;
+  const rightEdgeBoardX = leftEdgeBoardX + visibleW;
+  const bottomEdgeBoardY = topEdgeBoardY + visibleH;
+  const centerBoardX = leftEdgeBoardX + visibleW / 2;
+  const centerBoardY = topEdgeBoardY + visibleH / 2;
+  return {
+    leftEdgeBoardX,
+    rightEdgeBoardX,
+    topEdgeBoardY,
+    bottomEdgeBoardY,
+    centerBoardX,
+    centerBoardY,
+    leftSideBoardX: leftEdgeBoardX + DEFAULT_LEFT_PADDING,
+    rightSideBoardX: rightEdgeBoardX - DEFAULT_LEFT_PADDING,
+  };
+}
+
 /** Get bounding box for overlap detection. Uses getObjectBoundingBox for proper defaults (text, frame, etc.). Skips line/pen. */
 function getObjectBounds(obj: ObjectData): { x: number; y: number; width: number; height: number } | null {
   if (obj.type === "line" || obj.type === "pen") return null;
@@ -743,15 +783,19 @@ export type BoardObjectForAI = {
 export interface BoardStateForAI {
   objects: BoardObjectForAI[];
   selectedIds: string[];
+  /** Viewport bounds in board coordinates. Present when viewport is provided. Use for "left side", "right side", "center" of view. */
+  viewportBounds?: ViewportBoundsForAI;
 }
 
 /**
  * Format board state for AI context (compact representation).
  * Includes selection so the agent knows what the user has selected.
+ * When viewport is provided, includes viewportBounds for semantic positioning ("left side of view", etc.).
  */
 export function formatBoardStateForAI(
   objects: Record<string, ObjectData>,
-  selectedIds: string[] = []
+  selectedIds: string[] = [],
+  viewport?: Viewport
 ): BoardStateForAI {
   const selectedSet = new Set(selectedIds);
   const objectsArray: BoardObjectForAI[] = Object.values(objects).map((obj) => {
@@ -772,5 +816,9 @@ export function formatBoardStateForAI(
     }
     return base;
   });
-  return { objects: objectsArray, selectedIds };
+  const result: BoardStateForAI = { objects: objectsArray, selectedIds };
+  if (viewport != null) {
+    result.viewportBounds = getViewportBounds(viewport);
+  }
+  return result;
 }

@@ -357,9 +357,12 @@ export function useBoardTools() {
     [objects, updateObject]
   );
 
-  const getBoardState = useCallback(() => {
-    return formatBoardStateForAI(objects, selectedIds);
-  }, [objects, selectedIds]);
+  const getBoardState = useCallback(
+    (viewport?: Viewport) => {
+      return formatBoardStateForAI(objects, selectedIds, viewport);
+    },
+    [objects, selectedIds]
+  );
 
   const createGrid = useCallback(
     (
