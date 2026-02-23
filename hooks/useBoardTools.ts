@@ -223,7 +223,7 @@ export function useBoardTools() {
   const TEXT_PADDING = 8;
   const STICKY_MIN_SIZE = 40;
   const SHAPE_MIN_SIZE = 20;
-  const FRAME_PADDING = 24;
+  const FRAME_PADDING = 12;
 
   const resizeToFitContent = useCallback(
     (objectId: string) => {
@@ -315,17 +315,21 @@ export function useBoardTools() {
         const frameBox = getObjectBoundingBox(obj);
         const allObjects = Object.values(objects);
         const overlapping = allObjects.filter((o) => {
-          if (o.id === obj.id) return true;
+          if (o.id === obj.id) return false;
           if (o.type === "line" || o.type === "pen") return false;
           const oBox = getObjectBoundingBox(o);
           return rectsIntersect(frameBox, oBox);
         });
         const groupBox = computeGroupBoundingBox(overlapping);
-        const width = Math.max(100, groupBox.width + FRAME_PADDING * 2);
-        const height = Math.max(80, groupBox.height + FRAME_PADDING * 2);
-        const x = groupBox.x - FRAME_PADDING;
-        const y = groupBox.y - FRAME_PADDING;
-        updateObject(objectId, { x, y, width, height });
+        if (overlapping.length === 0) {
+          updateObject(objectId, { width: 100, height: 80 });
+        } else {
+          const width = Math.max(100, groupBox.width + FRAME_PADDING * 2);
+          const height = Math.max(80, groupBox.height + FRAME_PADDING * 2);
+          const x = groupBox.x - FRAME_PADDING;
+          const y = groupBox.y - FRAME_PADDING;
+          updateObject(objectId, { x, y, width, height });
+        }
         return true;
       }
 

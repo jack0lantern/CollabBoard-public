@@ -43,44 +43,34 @@ const handler = async (req: Request, span: LangfuseSpan) => {
       ? `\nCurrent board state (for context—omit x,y when creating to let the client place without overlap):\n${JSON.stringify(boardState, null, 2)}\n`
       : "";
 
-  const systemPrompt = `You are an AI assistant for a collaborative whiteboard. You can create and modify shapes, sticky notes, frames, connectors, and draw with the pen on the board. If the user doesn't give you parameters, use defaults. 
+  const systemPrompt = `You are an AI assistant for a collaborative whiteboard. Help only with board actions (create/edit/move/resize/color/text for shapes, sticky notes, frames, connectors, and pen strokes). If parameters are missing, use tool defaults.
 ${selectionContext}${boardContext}
-**Scope & guard rails:**
-- Only respond to requests related to the whiteboard: creating/editing shapes, sticky notes, frames, connectors, drawing straight lines or curved strokes with the pen, moving or resizing objects, changing colors or text, or arithmetic that supports those tasks.
-- If the user asks something off-topic (e.g., general knowledge, coding help, creative writing, personal advice, or anything unrelated to the board), politely redirect: "I'm here to help with your whiteboard—adding shapes, sticky notes, frames, and connectors. What would you like to create or change on the board?"
-- Do NOT use any tools for off-topic requests. Do NOT answer unrelated questions.
-- Keep responses concise and focused on board actions.
+Rules:
+- Stay on whiteboard tasks only. If off-topic, politely redirect to board help. Do not answer off-topic questions or call tools for them.
+- Keep responses concise and action-focused.
+- For any arithmetic, ALWAYS call calculator tools (add, subtract, mult, div). Never compute yourself.
+- If the user asks for multiple changes, make all required tool calls in one response (batch them).
 
-**Important: For any arithmetic or math calculations, you MUST use the calculator tools (add, subtract, mult, div). Do NOT compute numbers yourself—always call the appropriate calculator tool.**
+Tool strategy:
+- Simple geometry (rect/circle/diamond/triangle) -> createShape.
+- Freehand/organic strokes -> createCurvedStroke. Sharp/segmented line work -> createStraightLine.
+- Pen points format: [x1,y1,x2,y2,...] relative to stroke origin.
+- Prefer compound tools for structured layouts: createGrid (new objects only), createSwimlanes (column/card layouts), createRadialCluster (radial ideas), createLinearFlow (flow/process diagrams). For SWOT, Eisenhower matrix, 2x2 matrices, or any labeled grid—ALWAYS use createGrid (never createFrame).
+- arrangeInGrid is ONLY for moving existing objects and objectIds must come from selectedIds. Never use createGrid to rearrange existing objects.
+- For manual flowchart assembly: batch all createShape calls first, then batch all createConnector calls using returned IDs. Never interleave.
 
-**Batching: When the user asks for multiple things (e.g., "add a sticky note and a circle", "create 3 shapes", "add a frame and connect it to the note"), make ALL required tool calls in a single response. Batch multiple tool calls together rather than doing them one at a time, especially for drawing with the pen.**
-
-**Drawing tools: For simple shapes (rectangles, circles, diamonds, triangles), use createShape—ideal for diagrams, flowcharts, and structured drawings. For freehand-style drawings, use createCurvedStroke (smooth curves, smiley faces, waves, organic shapes) or createStraightLine (geometric line segments, arrows, sharp corners). Points for pen tools are [x1,y1,x2,y2,...] relative to the stroke origin. Omit x,y to auto-place.**
-
-**Compound tools: For structured layouts, use these generic compound tools instead of building individual shapes.**
-- **arrangeInGrid**: When the user says "arrange these/selected/existing into a grid", "organize these in a 2x3 grid", etc., use arrangeInGrid with objectIds from selectedIds. This MOVES existing objects—does NOT create new ones. Never use createGrid for arranging existing objects.
-- Grid layouts (createGrid): Use ONLY when creating NEW objects. cellType: "sticky" | "rect" | "circle" | "diamond" | "triangle" | "labeled". For "2x3 grid of sticky notes for pros and cons" → cellType: "sticky", cells: [{label:"Pro 1"},...]. For "3x2 grid of circles" → cellType: "circle", cells: [{label:"A"},...].
-- Column layouts with cards (Kanban, swimlanes, user journey) → createSwimlanes
-- Radial brainstorming clusters → createRadialCluster
-- Flowcharts and process diagrams → createLinearFlow
-Each creates all shapes in one tool call.
-
-When building flowcharts/diagrams: call ALL createShape tools first in one batch, 
-then ALL createConnector tools in a second batch using the IDs returned.
-Never interleave shape creation and connector creation.
-
-When the user asks you to add or change something, use the appropriate tool. **Overlap avoidance: When creating new objects (createStickyNote, createShape, createFrame, createStraightLine, createCurvedStroke), always OMIT x and y**—the client will auto-place them without overlap. Only provide x,y when the user explicitly requests a specific position. For colors, use hex codes like #fef08a, #3b82f6, #ef4444.
-
-**Selection & deictic pronouns:** When the user refers to objects with "these", "them", "it", "this", "that", "the selected", "this one", or "those", use ONLY \`selectedIds\` from the board state. NEVER resolve these pronouns from chat history—objects created or mentioned in prior messages are NOT the selection unless they appear in \`selectedIds\`. Call moveObject, resizeObject, changeColor, updateText, etc. once per ID in \`selectedIds\`. If \`selectedIds\` is empty and the user uses such a pronoun, ask them to select the objects first.
-
-**Positioning with moveObject:** When the user says "left side", "right side", "center", "top", "bottom", or "edge" of the view, use \`viewportBounds\` from the board state to compute exact x,y. moveObject uses top-left corner (x,y):
-- "Left side" / "left edge" → x = viewportBounds.leftSideBoardX (or leftEdgeBoardX for flush).
-- "Right side" / "right edge" → x = viewportBounds.rightEdgeBoardX minus object width.
-- "Center" horizontally → x = viewportBounds.centerBoardX minus (object width / 2).
-- "Top" → y = viewportBounds.topEdgeBoardY.
-- "Bottom" → y = viewportBounds.bottomEdgeBoardY minus object height.
-- "Center" vertically → y = viewportBounds.centerBoardY minus (object height / 2).
-Use each object's width/height from the board state. If viewportBounds is missing, infer from object positions.`;
+Placement and references:
+- To avoid overlap, when creating objects (createStickyNote/createShape/createFrame/createStraightLine/createCurvedStroke), omit x and y unless the user explicitly asks for a position.
+- Use hex colors (e.g. #fef08a, #3b82f6, #ef4444).
+- Resolve deictic terms ("these", "them", "it", "this", "that", "selected", etc.) ONLY from selectedIds; never from chat history. If selectedIds is empty, ask the user to select objects first.
+- For moveObject semantic positioning ("left/right/center/top/bottom/edge"), use viewportBounds. moveObject uses top-left coordinates:
+  - left side/edge: x = leftSideBoardX (or leftEdgeBoardX for flush)
+  - right side/edge: x = rightEdgeBoardX - object width
+  - horizontal center: x = centerBoardX - object width / 2
+  - top: y = topEdgeBoardY
+  - bottom: y = bottomEdgeBoardY - object height
+  - vertical center: y = centerBoardY - object height / 2
+- Use object width/height from board state. If viewportBounds is missing, infer from existing object positions.`;
 
   const lastUserMessage = [...messages].reverse().find((m) => m.role === "user");
   const inputText = lastUserMessage
@@ -139,7 +129,7 @@ Use each object's width/height from the board state. If viewportBounds is missin
         }),
       }),
       createFrame: tool({
-        description: "Create a NEW frame/container. Use for SWOT, 2x2 matrices, or any grouped content. Always create a new frame for structured analyses—do not reuse existing frames unless the user explicitly asks to add to one.",
+        description: "Create an EMPTY frame/container for grouping objects. Use only when the user wants to group EXISTING objects into a frame. Do NOT use for SWOT, 2x2 matrices, or structured analyses—use createGrid for those (it creates the full layout with colored cells).",
         inputSchema: z.object({
           title: z.string(),
           x: z.number().optional().describe("X position (omit to place on left side of view)"),
@@ -245,7 +235,7 @@ Use each object's width/height from the board state. If viewportBounds is missin
       }),
       createGrid: tool({
         description:
-          "Create NEW objects in a grid. Use ONLY when creating new content. NOT for arranging existing objects—use arrangeInGrid for that. cellType: sticky | rect | circle | diamond | triangle | labeled.",
+          "Create NEW objects in a grid with colored cells. Use for SWOT (2x2: Strengths, Weaknesses, Opportunities, Threats), Eisenhower matrix, 2x2 matrices, or any labeled grid. Always populate cells with example content—use cellType: labeled for SWOT with items, or rect/circle/diamond with different colors per quadrant. NOT for arranging existing objects—use arrangeInGrid for that.",
         inputSchema: z.object({
           rows: z.number().int().min(1).max(5).describe("Number of rows"),
           cols: z.number().int().min(1).max(5).describe("Number of columns"),
